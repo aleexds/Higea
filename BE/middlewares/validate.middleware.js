@@ -15,8 +15,19 @@ function isValidEmail(value) {
   return typeof value === 'string' && EMAIL_REGEX.test(value.trim());
 }
 
+function normalizeCedulaCR(value) {
+  if (typeof value !== 'string') return '';
+  const compact = value.trim().replace(/\s+/g, '');
+  if (/^\d{9}$/.test(compact)) {
+    return `${compact[0]}-${compact.slice(1, 5)}-${compact.slice(5)}`;
+  }
+  return compact;
+}
+
 function isValidCedulaCR(value) {
-  return typeof value === 'string' && CEDULA_CR_REGEX.test(value.trim());
+  if (typeof value !== 'string') return false;
+  const compact = value.trim().replace(/\s+/g, '');
+  return CEDULA_CR_REGEX.test(compact);
 }
 
 function isValidDate(value) {
@@ -145,6 +156,7 @@ module.exports = {
   validateIdParam,
   isValidEmail,
   isValidCedulaCR,
+  normalizeCedulaCR,
   isValidDate,
   isStrongPassword,
 };

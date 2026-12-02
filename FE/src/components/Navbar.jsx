@@ -2,12 +2,14 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import HigeaLogo from './HigeaLogo';
+import { useAuth } from '../context/AuthContext';
 
 /**
  * Navbar que permanece oculto durante toda la experiencia 3D y aparece suavemente
  * cuando termina el proceso 3D y comienza el contenido de la landing.
  */
 export default function Navbar({ visible = true }) {
+  const { isAuthenticated, homeRoute } = useAuth();
   return (
     <header
       aria-hidden={!visible}
@@ -72,23 +74,37 @@ export default function Navbar({ visible = true }) {
         </nav>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-          <Link
-            to="/login"
-            className="btn-ghost-light"
-            style={{ padding: '0.55rem 1.1rem', fontSize: '0.84rem' }}
-            tabIndex={visible ? 0 : -1}
-          >
-            Iniciar sesión
-          </Link>
-          <Link
-            to="/register"
-            className="btn-primary"
-            style={{ padding: '0.55rem 1.15rem', fontSize: '0.84rem' }}
-            tabIndex={visible ? 0 : -1}
-          >
-            Comenzar
-            <ArrowRight size={15} />
-          </Link>
+          {isAuthenticated ? (
+            <Link
+              to={homeRoute}
+              className="btn-primary"
+              style={{ padding: '0.55rem 1.15rem', fontSize: '0.84rem' }}
+              tabIndex={visible ? 0 : -1}
+            >
+              Ir a mi panel
+              <ArrowRight size={15} />
+            </Link>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                className="btn-ghost-light"
+                style={{ padding: '0.55rem 1.1rem', fontSize: '0.84rem' }}
+                tabIndex={visible ? 0 : -1}
+              >
+                Iniciar sesión
+              </Link>
+              <Link
+                to="/register"
+                className="btn-primary"
+                style={{ padding: '0.55rem 1.15rem', fontSize: '0.84rem' }}
+                tabIndex={visible ? 0 : -1}
+              >
+                Comenzar
+                <ArrowRight size={15} />
+              </Link>
+            </>
+          )}
         </div>
       </div>
 
