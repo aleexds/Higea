@@ -58,6 +58,41 @@ describe('Rutas y Controlador de Autenticación + Control de Acceso', () => {
     expect(res.body.data.token).toBe('fake-jwt-token');
   });
 
+  test('POST /api/auth/register permite crear cuenta solo con nombre y cédula (sin correo ni teléfono)', async () => {
+    authService.register.mockResolvedValue({
+      token: 'fake-jwt-cedula',
+      user: { id: 11, full_name: 'José Ramírez', cedula: '1-0987-0654', email: null, roles: ['patient'] },
+    });
+
+    const res = await request(app).post('/api/auth/register').send({
+      full_name: 'José Ramírez',
+      cedula: '109870654',
+      password: 'Password2026!',
+      accept_privacy: true,
+      accept_terms: true,
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.user.cedula).toBe('1-0987-0654');
+  });
+
+  test('POST /api/auth/login permite iniciar sesión usando solo cédula CR', async () => {
+    authService.login.mockResolvedValue({
+      token: 'fake-jwt-login',
+      user: { id: 3, full_name: 'Carlos Morales Vega', cedula: '1-1425-0892', roles: ['patient'] },
+    });
+
+    const res = await request(app).post('/api/auth/login').send({
+      identifier: '1-1425-0892',
+      password: 'Higea2026!',
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(authService.login).toHaveBeenCalled();
+  });
+
   test('GET /api/admin/tenants bloquea con 403 a un paciente autenticado', async () => {
     const patientToken = jwt.sign(
       { sub: 3, email: 'carlos.morales@higea.cr', roles: ['patient'], tenant_id: 1 },

@@ -3,8 +3,10 @@
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const { Op } = require('sequelize');
 const db = require('../models');
 const { AppError } = require('../middlewares/error.middleware');
+const { normalizeCedulaCR } = require('../middlewares/validate.middleware');
 
 const SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS) || 10;
 
@@ -17,7 +19,8 @@ function signToken(user, roles) {
   return jwt.sign(
     {
       sub: user.id,
-      email: user.email,
+      email: user.email || null,
+      cedula: user.cedula || null,
       roles,
       tenant_id: user.tenant_id || null,
       jti: crypto.randomUUID(),
@@ -25,6 +28,29 @@ function signToken(user, roles) {
     secret,
     { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
   );
+}
+
+function buildCedulaCandidates(rawCedula) {
+  const canonical = normalizeCedulaCR(rawCedula);
+  const digitsOnly = canonical.replace(/-/g, '');
+  return [...new Set([canonical, digitsOnly, rawCedula.trim()].filter(Boolean))];
+}
+
+async function findUserByIdentifier(identifierOrEmail, { includeRoles = false, onlyActive = false } = {}) {
+  const raw = (identifierOrEmail || '').toString().trim();
+  if (!raw) return null;
+
+  const where = onlyActive ? { status: 'active' } : {};
+  if (raw.includes('@')) {
+    where.email = raw.toLowerCase();
+  } else {
+    where.cedula = { [Op.in]: buildCedulaCandidates(raw) };
+  }
+
+  return db.User.findOne({
+    where,
+    include: includeRoles ? [{ model: db.Role, as: 'roles', attributes: ['id', 'name'] }] : undefined,
+  });
 }
 
 async function register({
@@ -48,10 +74,24 @@ async function register({
     );
   }
 
-  const normalizedEmail = email.trim().toLowerCase();
-  const existing = await db.User.findOne({ where: { email: normalizedEmail } });
-  if (existing) {
-    throw new AppError('Ya existe una cuenta registrada con este correo electrónico.', 409, 'EMAIL_EXISTS');
+  const normalizedCedula = cedula ? normalizeCedulaCR(cedula) : null;
+  if (!normalizedCedula) {
+    throw new AppError('La cédula de identidad es obligatoria para crear tu cuenta.', 400, 'CEDULA_REQUIRED');
+  }
+
+  const existingCedula = await db.User.findOne({
+    where: { cedula: { [Op.in]: buildCedulaCandidates(normalizedCedula) } },
+  });
+  if (existingCedula) {
+    throw new AppError('Ya existe una cuenta registrada con esta cédula.', 409, 'CEDULA_EXISTS');
+  }
+
+  const normalizedEmail = email && email.trim() ? email.trim().toLowerCase() : null;
+  if (normalizedEmail) {
+    const existingEmail = await db.User.findOne({ where: { email: normalizedEmail } });
+    if (existingEmail) {
+      throw new AppError('Ya existe una cuenta registrada con este correo electrónico.', 409, 'EMAIL_EXISTS');
+    }
   }
 
   const roleRecord = await db.Role.findOne({ where: { name: role } });
@@ -67,8 +107,8 @@ async function register({
         tenant_id: tenant_id || 1,
         full_name: full_name.trim(),
         email: normalizedEmail,
-        cedula: cedula ? cedula.trim() : null,
-        phone: phone ? phone.trim() : null,
+        cedula: normalizedCedula,
+        phone: phone && phone.trim() ? phone.trim() : null,
         password_hash: passwordHash,
         status: 'active',
       },
@@ -138,18 +178,15 @@ async function register({
       full_name: result.full_name,
       email: result.email,
       cedula: result.cedula,
+      phone: result.phone,
       tenant_id: result.tenant_id,
       roles,
     },
   };
 }
 
-async function login({ email, password }) {
-  const normalizedEmail = email.trim().toLowerCase();
-  const user = await db.User.findOne({
-    where: { email: normalizedEmail },
-    include: [{ model: db.Role, as: 'roles', attributes: ['id', 'name'] }],
-  });
+async function login({ identifier, email, password }) {
+  const user = await findUserByIdentifier(identifier || email, { includeRoles: true });
 
   if (!user || user.status !== 'active') {
     throw new AppError('Credenciales inválidas o cuenta inactiva.', 401, 'INVALID_CREDENTIALS');
@@ -172,6 +209,7 @@ async function login({ email, password }) {
       full_name: user.full_name,
       email: user.email,
       cedula: user.cedula,
+      phone: user.phone,
       specialty: user.specialty,
       tenant_id: user.tenant_id,
       roles,
@@ -179,12 +217,11 @@ async function login({ email, password }) {
   };
 }
 
-async function requestPasswordReset(email) {
-  const normalizedEmail = email.trim().toLowerCase();
-  const user = await db.User.findOne({ where: { email: normalizedEmail, status: 'active' } });
+async function requestPasswordReset(identifierOrEmail) {
+  const user = await findUserByIdentifier(identifierOrEmail, { onlyActive: true });
   if (!user) {
-    // Respuesta genérica para evitar enumeración de correos
-    return { message: 'Si el correo existe, se ha generado un código de recuperación.' };
+    // Respuesta genérica para evitar enumeración de cuentas
+    return { message: 'Si la cuenta existe, se ha generado un código de recuperación.' };
   }
 
   const rawToken = crypto.randomBytes(24).toString('hex');
@@ -197,24 +234,21 @@ async function requestPasswordReset(email) {
   });
 
   return {
-    message: 'Si el correo existe, se ha generado un código de recuperación.',
+    message: 'Si la cuenta existe, se ha generado un código de recuperación.',
     ...(process.env.NODE_ENV !== 'production' ? { dev_reset_token: rawToken, expires_at: expiresAt } : {}),
   };
 }
 
-async function resetPassword({ email, token, new_password }) {
-  const normalizedEmail = email.trim().toLowerCase();
+async function resetPassword({ identifier, email, token, new_password }) {
+  const user = await findUserByIdentifier(identifier || email, { onlyActive: true });
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
 
-  const user = await db.User.findOne({
-    where: {
-      email: normalizedEmail,
-      reset_token_hash: tokenHash,
-      status: 'active',
-    },
-  });
-
-  if (!user || !user.reset_token_expires_at || new Date(user.reset_token_expires_at) < new Date()) {
+  if (
+    !user ||
+    user.reset_token_hash !== tokenHash ||
+    !user.reset_token_expires_at ||
+    new Date(user.reset_token_expires_at) < new Date()
+  ) {
     throw new AppError('Token de recuperación inválido o expirado.', 400, 'INVALID_RESET_TOKEN');
   }
 
