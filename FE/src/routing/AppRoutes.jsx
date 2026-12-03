@@ -4,6 +4,7 @@ import LandingPage from '../pages/LandingPage';
 import AuthSliderPage from '../pages/AuthSliderPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage';
 import DoctorDashboardPage from '../pages/DoctorDashboardPage';
+import AdminClinicPage from '../pages/AdminClinicPage';
 import RoleWorkspacePage from '../pages/RoleWorkspacePage';
 import ProtectedRoute from '../components/ProtectedRoute';
 
@@ -36,7 +37,7 @@ export default function AppRoutes() {
           path="/admin/*"
           element={
             <ProtectedRoute allowedRoles={['admin']}>
-              <RoleWorkspacePage role="admin" />
+              <AdminClinicPage />
             </ProtectedRoute>
           }
         />

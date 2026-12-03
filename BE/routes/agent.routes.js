@@ -99,4 +99,77 @@ router.post(
   agentController.complianceGovernance
 );
 
+// === AGENTES EXCLUSIVOS DE ODONTOLOGÍA (Especialidad Dental) ===
+router.post(
+  '/dental-3d-analysis',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    images: { required: false, type: 'array' },
+    clinical_notes: { required: false, type: 'string', maxLength: 2000 },
+  }),
+  agentController.dental3DAnalysis
+);
+
+router.post(
+  '/dental-treatment-planner',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    teeth_findings: { required: false, type: 'array' },
+    budget_mode: { required: false, type: 'string', enum: ['standard', 'phased', 'aesthetic'] },
+  }),
+  agentController.dentalTreatmentPlanner
+);
+
+router.post(
+  '/dental-periodontal-risk',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    planned_procedure: { required: false, type: 'string', maxLength: 180 },
+    probing_notes: { required: false, type: 'string', maxLength: 1500 },
+  }),
+  agentController.dentalPeriodontalRisk
+);
+
+router.post(
+  '/dental-voice-soap',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: false, type: 'number' },
+    dictation_text: { required: true, type: 'string', minLength: 8, maxLength: 2500 },
+  }),
+  agentController.dentalVoiceSoap
+);
+
+router.post(
+  '/dental-pdf-extractor',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    pdf_name: { required: false, type: 'string', maxLength: 200 },
+    pdf_size_kb: { required: false, type: 'number' },
+    page_count: { required: false, type: 'number' },
+    extracted_text: { required: false, type: 'string', maxLength: 10000 },
+    extracted_pages: { required: false, type: 'array' },
+    clinical_notes: { required: false, type: 'string', maxLength: 2000 },
+  }),
+  agentController.dentalPdfExtractor
+);
+
+// === AGENTE ESPECIALISTA MULTIDISCIPLINARIO (DeepSeek · Todas las áreas médicas) ===
+router.post(
+  '/multidisciplinary-advisor',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    specialty_focus: { required: false, type: 'string', maxLength: 140 },
+    clinical_question: { required: false, type: 'string', maxLength: 2000 },
+    teeth_findings: { required: false, type: 'array' },
+    planned_procedures: { required: false, type: 'array' },
+  }),
+  agentController.multidisciplinaryAdvisor
+);
+
 module.exports = router;

@@ -1,12 +1,35 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, X, RefreshCw, ShieldCheck } from 'lucide-react';
+import { LogOut, Menu, X, RefreshCw } from 'lucide-react';
 import HigeaLogo from './HigeaLogo';
 import { useAuth, getRoleLabel } from '../context/AuthContext';
 
+function getInitials(name = '') {
+  const parts = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter((p) => p && !/^(dr\.?|dra\.?|lic\.?)$/i.test(p));
+  if (parts.length === 0) return 'HG';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function formatTodayCR() {
+  try {
+    const raw = new Intl.DateTimeFormat('es-CR', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    }).format(new Date());
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  } catch {
+    return '';
+  }
+}
+
 /**
- * Shell compartido para todos los paneles autenticados de Higea (Médico, Paciente, Admin, Auditor).
- * Sidebar oscura #0F172A fija en escritorio y deslizable en móvil + barra superior limpia.
+ * Shell oficial de Higea — Fondo blanco liso + Navegación superior comprimida a íconos
+ * que expanden suavemente su nombre al pasar el cursor, con paleta de marca en todos los botones.
  */
 export default function DashboardShell({
   role,
@@ -23,6 +46,20 @@ export default function DashboardShell({
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const prevTabRef = useRef(activeTab);
+  const directionRef = useRef('forward');
+
+  // Detectar dirección de navegación (izquierda/derecha en el dock) sin re-renders extra
+  if (prevTabRef.current !== activeTab) {
+    const prevIdx = navItems.findIndex((i) => i.id === prevTabRef.current);
+    const nextIdx = navItems.findIndex((i) => i.id === activeTab);
+    directionRef.current = prevIdx !== -1 && nextIdx !== -1 && nextIdx < prevIdx ? 'backward' : 'forward';
+    prevTabRef.current = activeTab;
+  }
+  const navDirection = directionRef.current;
+
+  const initials = useMemo(() => getInitials(user?.full_name), [user?.full_name]);
+  const todayLabel = useMemo(() => formatTodayCR(), []);
 
   const handleLogout = async () => {
     await logout();
@@ -39,181 +76,170 @@ export default function DashboardShell({
 
   return (
     <div className="higea-dash-layout">
-      {/* Backdrop móvil */}
-      {mobileOpen && (
-        <div
-          className="higea-dash-backdrop"
-          onClick={() => setMobileOpen(false)}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Sidebar */}
-      <aside className={`higea-dash-sidebar ${mobileOpen ? 'is-open' : ''}`}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1.35rem 1.25rem 1rem' }}>
-          <Link to="/" aria-label="Higea Inicio" style={{ display: 'inline-flex' }}>
-            <HigeaLogo variant="negative" size="sm" />
-          </Link>
-          <button
-            type="button"
-            aria-label="Cerrar menú"
-            onClick={() => setMobileOpen(false)}
-            className="higea-dash-mobile-only"
-            style={{
-              border: '1px solid rgba(248, 250, 252, 0.14)',
-              backgroundColor: 'rgba(248, 250, 252, 0.06)',
-              color: '#F8FAFC',
-              width: '34px',
-              height: '34px',
-              borderRadius: '10px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <X size={17} />
-          </button>
-        </div>
-
-        {/* Rol actual */}
-        <div style={{ paddingInline: '1.25rem', marginBottom: '1.25rem' }}>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              fontSize: '0.71rem',
-              fontWeight: 600,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              padding: '0.32rem 0.7rem',
-              borderRadius: '999px',
-              backgroundColor: 'rgba(20, 184, 166, 0.16)',
-              color: '#5EEAD4',
-              border: '1px solid rgba(94, 234, 212, 0.22)',
-            }}
-          >
-            <ShieldCheck size={13} />
-            {getRoleLabel(role)}
-          </span>
-        </div>
-
-        {/* Navegación */}
-        <nav aria-label="Secciones del panel" style={{ flex: 1, paddingInline: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.3rem', overflowY: 'auto' }}>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = item.id === activeTab;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNavClick(item.id)}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '0.75rem',
-                  padding: '0.72rem 0.9rem',
-                  borderRadius: '13px',
-                  border: isActive ? '1px solid rgba(94, 234, 212, 0.28)' : '1px solid transparent',
-                  backgroundColor: isActive ? 'rgba(20, 184, 166, 0.16)' : 'transparent',
-                  color: isActive ? '#FFFFFF' : 'rgba(248, 250, 252, 0.7)',
-                  fontSize: '0.88rem',
-                  fontWeight: isActive ? 600 : 400,
-                  textAlign: 'left',
-                  transition: 'background-color 160ms ease, color 160ms ease, border-color 160ms ease',
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.7rem', minWidth: 0 }}>
-                  <Icon size={18} color={isActive ? '#5EEAD4' : 'rgba(248, 250, 252, 0.56)'} style={{ flexShrink: 0 }} />
-                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {item.label}
-                  </span>
-                </span>
-                {typeof item.badge === 'number' && item.badge > 0 && (
-                  <span
-                    style={{
-                      fontSize: '0.7rem',
-                      fontWeight: 700,
-                      padding: '0.14rem 0.5rem',
-                      borderRadius: '999px',
-                      backgroundColor: item.badgeTone === 'amber' ? '#F59E0B' : '#14B8A6',
-                      color: '#0F172A',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Perfil y salida */}
+      {/* Barra superior fija con Logo Higea + Dock de íconos animados + Perfil */}
+      <header className="higea-topbar-shell">
         <div
           style={{
-            padding: '1rem 1rem 1.2rem',
-            borderTop: '1px solid rgba(248, 250, 252, 0.08)',
+            maxWidth: '1380px',
+            marginInline: 'auto',
+            padding: '0.72rem clamp(1rem, 2.8vw, 2.2rem)',
             display: 'flex',
-            flexDirection: 'column',
-            gap: '0.75rem',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1rem',
           }}
         >
-          <div
-            style={{
-              padding: '0.75rem 0.85rem',
-              borderRadius: '14px',
-              backgroundColor: 'rgba(248, 250, 252, 0.05)',
-              border: '1px solid rgba(248, 250, 252, 0.08)',
-            }}
-          >
-            <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#FFFFFF', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {user?.full_name || 'Usuario Higea'}
+          {/* Marca Higea izquierda */}
+          <Link to="/" aria-label="Higea Inicio" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.65rem', flexShrink: 0 }}>
+            <HigeaLogo variant="positive" size="sm" />
+          </Link>
+
+          {/* Dock central comprimido a solo íconos -> al pasar el cursor despliega el nombre animado */}
+          <nav aria-label="Navegación principal" className="higea-top-dock higea-dash-desktop-dock">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = item.id === activeTab;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavClick(item.id)}
+                  aria-label={item.label}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`higea-top-nav-btn ${isActive ? 'is-active' : ''}`}
+                >
+                  <span className="higea-top-nav-icon">
+                    <Icon
+                      size={18}
+                      strokeWidth={isActive ? 2.2 : 1.9}
+                    />
+                  </span>
+                  <span className="higea-top-nav-label-wrap">
+                    <span className="higea-top-nav-label">{item.label}</span>
+                  </span>
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span
+                      className={`higea-top-nav-badge higea-tabular ${item.badgeTone === 'amber' ? 'is-amber' : ''}`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Derecha: Perfil compacto + Botón de salida con colores de marca + Menú móvil */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexShrink: 0 }}>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.55rem',
+                padding: '0.26rem 0.7rem 0.26rem 0.3rem',
+                borderRadius: '12px',
+                backgroundColor: '#F4FAF9',
+                border: '1px solid rgba(13, 148, 136, 0.16)',
+              }}
+            >
+              <div
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '9px',
+                  background: 'linear-gradient(135deg, #0D9488 0%, #14B8A6 100%)',
+                  color: '#FFFFFF',
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 600,
+                  fontSize: '0.74rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {initials}
+              </div>
+              <div style={{ lineHeight: 1.2, maxWidth: '150px' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {user?.full_name || 'Usuario Higea'}
+                </div>
+                <div style={{ fontSize: '0.67rem', color: '#0F766E', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {user?.specialty || getRoleLabel(role)}
+                </div>
+              </div>
             </div>
-            <div style={{ fontSize: '0.73rem', color: 'rgba(204, 251, 241, 0.68)', marginTop: '0.15rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {user?.specialty || user?.cedula || user?.email}
-            </div>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Cerrar sesión"
+              aria-label="Cerrar sesión"
+              className="btn-ghost-light"
+              style={{ padding: '0.52rem', borderRadius: '11px' }}
+            >
+              <LogOut size={16} />
+            </button>
+
+            <button
+              type="button"
+              aria-label={mobileOpen ? 'Cerrar menú' : 'Abrir menú'}
+              onClick={() => setMobileOpen((prev) => !prev)}
+              className="btn-ghost-light higea-dash-mobile-only"
+              style={{ padding: '0.52rem', borderRadius: '11px' }}
+            >
+              {mobileOpen ? <X size={17} /> : <Menu size={17} />}
+            </button>
           </div>
+        </div>
 
-          <button
-            type="button"
-            onClick={handleLogout}
+        {/* Menú desplegable móvil */}
+        {mobileOpen && (
+          <div
+            className="higea-view-enter"
             style={{
-              width: '100%',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              padding: '0.75rem 1rem 1rem',
+              borderTop: '1px solid rgba(13, 148, 136, 0.14)',
+              backgroundColor: '#FFFFFF',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
               gap: '0.5rem',
-              padding: '0.65rem 1rem',
-              borderRadius: '12px',
-              border: '1px solid rgba(248, 250, 252, 0.14)',
-              backgroundColor: 'transparent',
-              color: 'rgba(248, 250, 252, 0.82)',
-              fontSize: '0.84rem',
-              fontWeight: 500,
-              transition: 'background-color 160ms ease, border-color 160ms ease',
             }}
           >
-            <LogOut size={15} />
-            Cerrar sesión
-          </button>
-        </div>
-      </aside>
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = item.id === activeTab;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavClick(item.id)}
+                  className={isActive ? 'btn-primary' : 'btn-ghost-light'}
+                  style={{ justifyContent: 'flex-start', padding: '0.6rem 0.85rem', fontSize: '0.82rem' }}
+                >
+                  <Icon size={16} />
+                  <span>{item.label}</span>
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span className="higea-tabular" style={{ marginLeft: 'auto', fontSize: '0.72rem', opacity: 0.9 }}>
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {/* Línea de destello de transición en cambio de sección */}
+        <div key={`sweep-${activeTab}`} className="higea-topbar-sweep" aria-hidden="true" />
+      </header>
 
-      {/* Columna principal */}
+      {/* Cabecera de sección + contenido sobre fondo blanco liso */}
       <div className="higea-dash-main">
-        <header
+        <div
           style={{
-            position: 'sticky',
-            top: 0,
-            zIndex: 20,
-            backgroundColor: 'rgba(248, 250, 252, 0.9)',
-            backdropFilter: 'blur(14px)',
-            WebkitBackdropFilter: 'blur(14px)',
-            borderBottom: '1px solid rgba(15, 23, 42, 0.07)',
-            padding: '0.95rem clamp(1.15rem, 3vw, 2.25rem)',
+            maxWidth: '1380px',
+            width: '100%',
+            marginInline: 'auto',
+            padding: '1.35rem clamp(1.1rem, 2.8vw, 2.2rem) 0.45rem',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -221,73 +247,103 @@ export default function DashboardShell({
             flexWrap: 'wrap',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', minWidth: 0 }}>
-            <button
-              type="button"
-              aria-label="Abrir menú de navegación"
-              onClick={() => setMobileOpen(true)}
-              className="higea-dash-mobile-only"
+          <div key={`head-${activeTab}`} className="higea-header-enter" style={{ minWidth: 0 }}>
+            <div
               style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '11px',
-                border: '1px solid rgba(15, 23, 42, 0.12)',
-                backgroundColor: '#FFFFFF',
-                color: '#0F172A',
-                display: 'inline-flex',
+                display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
+                gap: '0.5rem',
+                fontSize: '0.69rem',
+                fontWeight: 700,
+                letterSpacing: '0.1em',
+                textTransform: 'uppercase',
+                color: '#0D9488',
+                marginBottom: '0.15rem',
               }}
             >
-              <Menu size={18} />
-            </button>
-            <div style={{ minWidth: 0 }}>
-              <h1
-                style={{
-                  margin: 0,
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 400,
-                  fontSize: 'clamp(1.2rem, 2.2vw, 1.5rem)',
-                  color: '#0F172A',
-                  letterSpacing: '-0.015em',
-                }}
-              >
-                {title}
-              </h1>
-              {subtitle && (
-                <p style={{ margin: '0.1rem 0 0', fontSize: '0.82rem', color: '#64748B' }}>
-                  {subtitle}
-                </p>
-              )}
+              <span>HIGEA</span>
+              <span style={{ opacity: 0.4 }}>/</span>
+              <span style={{ color: '#64748B' }}>{getRoleLabel(role)}</span>
             </div>
+            <h1
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-display)',
+                fontWeight: 600,
+                fontSize: 'clamp(1.2rem, 2.2vw, 1.48rem)',
+                color: '#0F172A',
+                letterSpacing: '-0.02em',
+                lineHeight: 1.2,
+              }}
+            >
+              {title}
+            </h1>
+            {subtitle && (
+              <p style={{ margin: '0.16rem 0 0', fontSize: '0.82rem', color: '#64748B' }}>
+                {subtitle}
+              </p>
+            )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            {todayLabel && (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.48rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  color: '#0F766E',
+                  padding: '0.46rem 0.85rem',
+                  borderRadius: '11px',
+                  backgroundColor: '#F4FAF9',
+                  border: '1px solid rgba(13, 148, 136, 0.18)',
+                }}
+              >
+                <span className="higea-live-dot" aria-hidden="true" />
+                <span>{todayLabel}</span>
+              </div>
+            )}
+
             {onRefresh && (
               <button
                 type="button"
                 onClick={onRefresh}
                 disabled={refreshing}
-                className="btn-ghost-light"
-                style={{ padding: '0.52rem 0.9rem', fontSize: '0.82rem' }}
+                className="btn-primary"
+                style={{ padding: '0.5rem 0.95rem', fontSize: '0.8rem' }}
               >
                 <RefreshCw
-                  size={15}
+                  size={14}
                   style={{
                     transform: refreshing ? 'rotate(360deg)' : 'none',
                     transition: 'transform 600ms linear',
                   }}
                 />
-                Actualizar
+                Sincronizar
               </button>
             )}
             {headerAction}
           </div>
-        </header>
+        </div>
 
-        <main style={{ flex: 1, padding: 'clamp(1.25rem, 3vw, 2.25rem)', maxWidth: '1320px', width: '100%', marginInline: 'auto' }}>
-          {children}
+        <main
+          style={{
+            flex: 1,
+            padding: '1rem clamp(1.1rem, 2.8vw, 2.2rem) 2.4rem',
+            maxWidth: '1380px',
+            width: '100%',
+            marginInline: 'auto',
+            overflowX: 'clip',
+          }}
+        >
+          <div
+            key={activeTab}
+            className={navDirection === 'backward' ? 'higea-section-backward' : 'higea-section-forward'}
+          >
+            {children}
+          </div>
         </main>
       </div>
     </div>

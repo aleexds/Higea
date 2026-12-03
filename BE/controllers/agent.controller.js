@@ -104,6 +104,97 @@ async function complianceGovernance(req, res, next) {
   }
 }
 
+async function dental3DAnalysis(req, res, next) {
+  try {
+    const result = await agents.runDental3DAnalysis({
+      user: req.user,
+      patientId: req.body.patient_id,
+      images: req.body.images || [],
+      clinicalNotes: req.body.clinical_notes || '',
+      visionAnalysis: req.body.vision_analysis || null,
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function dentalTreatmentPlanner(req, res, next) {
+  try {
+    const result = await agents.runDentalTreatmentPlanner({
+      user: req.user,
+      patientId: req.body.patient_id,
+      teethFindings: req.body.teeth_findings || [],
+      budgetMode: req.body.budget_mode || 'phased',
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function dentalPeriodontalRisk(req, res, next) {
+  try {
+    const result = await agents.runDentalPeriodontalRisk({
+      user: req.user,
+      patientId: req.body.patient_id,
+      plannedProcedure: req.body.planned_procedure || 'Procedimiento odontológico',
+      probingNotes: req.body.probing_notes || '',
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function dentalVoiceSoap(req, res, next) {
+  try {
+    const result = await agents.runDentalVoiceSoap({
+      user: req.user,
+      patientId: req.body.patient_id || null,
+      dictationText: req.body.dictation_text,
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function dentalPdfExtractor(req, res, next) {
+  try {
+    const result = await agents.runDentalPdfExtractor({
+      user: req.user,
+      patientId: req.body.patient_id,
+      pdfName: req.body.pdf_name || 'escaneo-dental.pdf',
+      pdfSizeKb: Number(req.body.pdf_size_kb) || 0,
+      pageCount: Number(req.body.page_count) || 1,
+      extractedText: req.body.extracted_text || '',
+      extractedPages: Array.isArray(req.body.extracted_pages) ? req.body.extracted_pages : [],
+      clinicalNotes: req.body.clinical_notes || '',
+      visionAnalysis: req.body.vision_analysis || null,
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function multidisciplinaryAdvisor(req, res, next) {
+  try {
+    const result = await agents.runMultidisciplinaryClinicalAdvisor({
+      user: req.user,
+      patientId: req.body.patient_id,
+      specialtyFocus: req.body.specialty_focus || 'Medicina Integral Multidisciplinaria',
+      clinicalQuestion: req.body.clinical_question || '',
+      teethFindings: Array.isArray(req.body.teeth_findings) ? req.body.teeth_findings : [],
+      plannedProcedures: Array.isArray(req.body.planned_procedures) ? req.body.planned_procedures : [],
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   radiologyPreAnalysis,
   medicationInteraction,
@@ -113,4 +204,10 @@ module.exports = {
   triageAutomation,
   metricsAnalyst,
   complianceGovernance,
+  dental3DAnalysis,
+  dentalTreatmentPlanner,
+  dentalPeriodontalRisk,
+  dentalVoiceSoap,
+  dentalPdfExtractor,
+  multidisciplinaryAdvisor,
 };

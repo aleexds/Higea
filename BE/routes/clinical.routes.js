@@ -9,8 +9,46 @@ const { validateBody, validateIdParam } = require('../middlewares/validate.middl
 
 router.use(authenticateJWT, authorizeRoles('doctor', 'admin'));
 
+router.get('/doctors', clinicalController.listClinicDoctors);
 router.get('/patients', clinicalController.getMyPatients);
+router.get('/patients/lookup', clinicalController.lookupRegisteredPatients);
+router.post(
+  '/patients/assign',
+  validateBody({
+    user_id: { required: false, type: 'number' },
+    cedula: { required: false, type: 'string', maxLength: 30 },
+    doctor_id: { required: false, type: 'number' },
+    area: { required: true, type: 'string', minLength: 2, maxLength: 100 },
+    date_of_birth: { required: false, type: 'string', date: true },
+    gender: { required: false, type: 'string', enum: ['M', 'F', 'other', 'unspecified'] },
+    blood_type: { required: false, type: 'string', maxLength: 10 },
+    allergies: { required: false, type: 'string', maxLength: 500 },
+    chronic_conditions: { required: false, type: 'string', maxLength: 1000 },
+    clinical_status: { required: false, type: 'string', enum: ['stable', 'observation', 'critical'] },
+    insurance_info: { required: false, type: 'string', maxLength: 150 },
+    emergency_contact: { required: false, type: 'string', maxLength: 150 },
+    phone: { required: false, type: 'string', maxLength: 30 },
+  }),
+  clinicalController.assignRegisteredPatient
+);
 router.get('/patients/:id', validateIdParam('id'), clinicalController.getPatientDetail);
+router.patch(
+  '/patients/:id/clinical-profile',
+  validateIdParam('id'),
+  validateBody({
+    blood_type: { required: false, type: 'string', maxLength: 10 },
+    allergies: { required: false, type: 'string', maxLength: 500 },
+    chronic_conditions: { required: false, type: 'string', maxLength: 1000 },
+    clinical_status: { required: false, type: 'string', enum: ['stable', 'observation', 'critical'] },
+    insurance_info: { required: false, type: 'string', maxLength: 150 },
+    emergency_contact: { required: false, type: 'string', maxLength: 150 },
+    date_of_birth: { required: false, type: 'string', date: true },
+    gender: { required: false, type: 'string', enum: ['M', 'F', 'other', 'unspecified'] },
+  }),
+  clinicalController.updatePatientClinicalProfile
+);
+router.get('/patients/:id/dental-record', validateIdParam('id'), clinicalController.getPatientDentalRecord);
+router.put('/patients/:id/dental-record', validateIdParam('id'), clinicalController.upsertPatientDentalRecord);
 router.get('/reports', clinicalController.listReports);
 
 router.post(
@@ -78,6 +116,7 @@ router.patch(
   }),
   clinicalController.updateAppointmentStatus
 );
+router.delete('/appointments/:id', validateIdParam('id'), clinicalController.deleteAppointment);
 
 router.get('/documents', clinicalController.listClinicalDocuments);
 router.post(
