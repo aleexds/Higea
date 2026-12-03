@@ -1,7 +1,52 @@
 'use strict';
 
+const { Op } = require('sequelize');
 const db = require('../models');
 const { AppError } = require('../middlewares/error.middleware');
+const { normalizeCedulaCR } = require('../middlewares/validate.middleware');
+
+function isDentalDoctor(user) {
+  return Boolean(user && !user.roles?.includes('admin') && /odontolog|ortodon|dent/i.test(user.specialty || ''));
+}
+
+function isOtherMedicalBranchText(text) {
+  return /tor[aá]cic|pulmon|n[oó]dulo|cardio|renal|hemograma|lip[ií]dic|metab[oó]lic|abdomen|cerebral|hep[aá]tic|gastro|tiroid|neumolog|nefrolog|ecograf[ií]a abdominal|radiograf[ií]a de t[oó]rax|contraste yodado/i.test(
+    String(text || '')
+  );
+}
+
+function isDentalAreaLabel(area) {
+  return /ortodon|odont|periodon|endodon|maxilo|dental|rehabilitaci[oó]n oral/i.test(String(area || ''));
+}
+
+function scopePatientDetailForDoctor(patientModel, user) {
+  if (!isDentalDoctor(user)) return patientModel;
+  const json = typeof patientModel.toJSON === 'function' ? patientModel.toJSON() : { ...patientModel };
+
+  json.assigned_areas = (json.assigned_areas || []).filter(isDentalAreaLabel);
+
+  json.diagnosticStudies = (json.diagnosticStudies || []).filter(
+    (st) => !isOtherMedicalBranchText(st.title) && st.modality !== 'ultrasound' && st.modality !== 'lab_panel'
+  );
+  json.diagnosticStudies = json.diagnosticStudies.map((st) => ({
+    ...st,
+    reports: (st.reports || []).filter((r) => !isOtherMedicalBranchText(`${r.findings || ''} ${r.conclusion || ''}`)),
+  }));
+
+  json.diagnosticReports = (json.diagnosticReports || []).filter(
+    (r) => !isOtherMedicalBranchText(`${r.findings || ''} ${r.conclusion || ''}`)
+  );
+
+  json.clinicalOrders = (json.clinicalOrders || []).filter(
+    (o) => !isOtherMedicalBranchText(`${o.title || ''} ${o.description || ''}`)
+  );
+
+  json.appointments = (json.appointments || []).filter(
+    (a) => !isOtherMedicalBranchText(`${a.reason || ''} ${a.preparation_notes || ''}`)
+  );
+
+  return json;
+}
 
 async function assertDoctorCanAccessPatient(user, patientId) {
   if (user.roles.includes('admin')) return;
@@ -14,6 +59,29 @@ async function assertDoctorCanAccessPatient(user, patientId) {
       403,
       'PATIENT_NOT_ASSIGNED'
     );
+  }
+}
+
+async function listClinicDoctors(req, res, next) {
+  try {
+    const doctors = await db.User.findAll({
+      where: { status: 'active' },
+      attributes: ['id', 'full_name', 'email', 'specialty', 'phone'],
+      include: [
+        {
+          model: db.Role,
+          as: 'roles',
+          where: { name: 'doctor' },
+          attributes: [],
+          through: { attributes: [] },
+          required: true,
+        },
+      ],
+      order: [['full_name', 'ASC']],
+    });
+    return res.status(200).json({ success: true, data: doctors });
+  } catch (err) {
+    return next(err);
   }
 }
 
@@ -54,13 +122,296 @@ async function getMyPatients(req, res, next) {
   }
 }
 
+/**
+ * Busca usuarios con rol 'patient' ya registrados en Higea (por cédula, nombre o correo)
+ * para que el médico pueda agregarlos a su cartera y asignarles su área clínica.
+ */
+async function lookupRegisteredPatients(req, res, next) {
+  try {
+    const q = String(req.query.q || '').trim();
+    const userWhere = { status: 'active' };
+
+    if (q) {
+      const normalized = normalizeCedulaCR(q);
+      const compact = q.replace(/-/g, '');
+      userWhere[Op.or] = [
+        { full_name: { [Op.like]: `%${q}%` } },
+        { email: { [Op.like]: `%${q}%` } },
+        { cedula: { [Op.like]: `%${q}%` } },
+        ...(normalized ? [{ cedula: { [Op.like]: `%${normalized}%` } }] : []),
+        ...(compact && compact !== q ? [{ cedula: { [Op.like]: `%${compact}%` } }] : []),
+      ];
+    }
+
+    const users = await db.User.findAll({
+      where: userWhere,
+      attributes: ['id', 'full_name', 'email', 'cedula', 'phone', 'created_at'],
+      include: [
+        {
+          model: db.Role,
+          as: 'roles',
+          where: { name: 'patient' },
+          attributes: [],
+          through: { attributes: [] },
+          required: true,
+        },
+        {
+          model: db.Patient,
+          as: 'patientProfile',
+          required: false,
+        },
+      ],
+      order: [['created_at', 'DESC']],
+      limit: 30,
+    });
+
+    const myLinks = await db.DoctorPatient.findAll({
+      where: { doctor_id: req.user.id, status: 'active' },
+      attributes: ['patient_id'],
+    });
+    const myPatientIds = new Set(myLinks.map((l) => l.patient_id));
+
+    const results = users.map((u) => {
+      const p = u.patientProfile || null;
+      const areas = p ? p.assigned_areas || [] : [];
+      return {
+        user_id: u.id,
+        full_name: u.full_name,
+        email: u.email,
+        cedula: u.cedula,
+        phone: u.phone || '',
+        patient_id: p?.id || null,
+        medical_record_number: p?.medical_record_number || null,
+        date_of_birth: p?.date_of_birth || '',
+        gender: p?.gender || 'unspecified',
+        blood_type: p?.blood_type || '',
+        allergies: p?.allergies || '',
+        chronic_conditions: p?.chronic_conditions || '',
+        clinical_status: p?.clinical_status || 'stable',
+        insurance_info: p?.insurance_info || '',
+        emergency_contact: p?.emergency_contact || '',
+        assigned_areas: areas,
+        already_assigned_to_me: p ? myPatientIds.has(p.id) : false,
+      };
+    });
+
+    // Priorizar pacientes aún no asignados al médico actual para facilitar la búsqueda
+    results.sort((a, b) => Number(a.already_assigned_to_me) - Number(b.already_assigned_to_me));
+
+    return res.status(200).json({ success: true, data: results });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Añade un paciente ya registrado a la cartera del médico, actualiza TODOS sus datos clínicos
+ * y acumula el área clínica en `patients.assigned_areas` (sin borrar áreas previas).
+ */
+async function assignRegisteredPatient(req, res, next) {
+  try {
+    const {
+      user_id,
+      cedula,
+      doctor_id,
+      area,
+      date_of_birth,
+      gender,
+      blood_type,
+      allergies,
+      chronic_conditions,
+      clinical_status,
+      insurance_info,
+      emergency_contact,
+      phone,
+    } = req.body;
+
+    if (!user_id && !cedula) {
+      throw new AppError(
+        'Debe seleccionar un usuario registrado o ingresar su cédula.',
+        400,
+        'PATIENT_IDENTIFIER_REQUIRED'
+      );
+    }
+
+    const userWhere = { status: 'active' };
+    if (user_id) {
+      userWhere.id = Number(user_id);
+    } else {
+      const normalized = normalizeCedulaCR(cedula);
+      const compact = normalized.replace(/-/g, '');
+      userWhere.cedula = { [Op.in]: [...new Set([normalized, compact, String(cedula).trim()].filter(Boolean))] };
+    }
+
+    const targetUser = await db.User.findOne({
+      where: userWhere,
+      include: [
+        {
+          model: db.Role,
+          as: 'roles',
+          where: { name: 'patient' },
+          attributes: ['id', 'name'],
+          through: { attributes: [] },
+          required: true,
+        },
+      ],
+    });
+
+    if (!targetUser) {
+      throw new AppError(
+        'No se encontró un paciente registrado con esa cédula o usuario. El paciente debe registrarse primero.',
+        404,
+        'REGISTERED_PATIENT_NOT_FOUND'
+      );
+    }
+
+    const cleanArea = String(area || '').trim();
+    if (cleanArea.length < 2) {
+      throw new AppError('Debe indicar el área clínica donde se añade el paciente.', 400, 'AREA_REQUIRED');
+    }
+
+    const result = await db.sequelize.transaction(async (t) => {
+      if (phone !== undefined && String(phone).trim()) {
+        await targetUser.update({ phone: String(phone).trim() }, { transaction: t });
+      }
+
+      let patient = await db.Patient.findOne({
+        where: { user_id: targetUser.id },
+        transaction: t,
+      });
+
+      const currentAreas = patient ? patient.assigned_areas || [] : [];
+      const areaKey = cleanArea
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      const alreadyHadArea = currentAreas.some(
+        (a) =>
+          String(a)
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '') === areaKey
+      );
+      const nextAreas = alreadyHadArea ? currentAreas : [...currentAreas, cleanArea];
+
+      const clinicalFields = {
+        assigned_areas: nextAreas,
+        ...(date_of_birth !== undefined && date_of_birth !== '' ? { date_of_birth } : {}),
+        ...(gender !== undefined && gender !== '' ? { gender } : {}),
+        ...(blood_type !== undefined ? { blood_type: String(blood_type).trim() || null } : {}),
+        ...(allergies !== undefined ? { allergies: String(allergies).trim() || null } : {}),
+        ...(chronic_conditions !== undefined ? { chronic_conditions: String(chronic_conditions).trim() || null } : {}),
+        ...(clinical_status !== undefined && clinical_status !== '' ? { clinical_status } : {}),
+        ...(insurance_info !== undefined ? { insurance_info: String(insurance_info).trim() || null } : {}),
+        ...(emergency_contact !== undefined ? { emergency_contact: String(emergency_contact).trim() || null } : {}),
+      };
+
+      if (!patient) {
+        const mrn = `EXP-${new Date().getFullYear()}-${String(targetUser.id).padStart(4, '0')}`;
+        patient = await db.Patient.create(
+          {
+            user_id: targetUser.id,
+            tenant_id: req.user.tenant_id || targetUser.tenant_id || 1,
+            medical_record_number: mrn,
+            clinical_status: clinical_status || 'stable',
+            ...clinicalFields,
+          },
+          { transaction: t }
+        );
+      } else {
+        await patient.update(clinicalFields, { transaction: t });
+      }
+
+      const isAdminCaller = req.user.roles.includes('admin');
+      let targetDoctorIds = [];
+
+      if (doctor_id) {
+        targetDoctorIds = [Number(doctor_id)];
+      } else if (isAdminCaller) {
+        // Recepción / Clínica: vincular automáticamente al/los especialista(s) cuya especialidad coincida con el área asignada
+        const activeDoctors = await db.User.findAll({
+          where: { status: 'active' },
+          attributes: ['id', 'specialty'],
+          include: [
+            {
+              model: db.Role,
+              as: 'roles',
+              where: { name: 'doctor' },
+              attributes: [],
+              through: { attributes: [] },
+              required: true,
+            },
+          ],
+          transaction: t,
+        });
+        const isDentalArea = /ortodon|odont|periodon|endodon|maxilo|dental/i.test(areaKey);
+        const isRadioArea = /radiolog|imagen|rx|tac/i.test(areaKey);
+        const matched = activeDoctors.filter((doc) => {
+          const sp = String(doc.specialty || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+          if (isDentalArea && /ortodon|odont|dental|rehabilitacion oral/.test(sp)) return true;
+          if (isRadioArea && /radiolog|imagen/.test(sp)) return true;
+          return sp && (sp.includes(areaKey) || areaKey.includes(sp));
+        });
+        targetDoctorIds = (matched.length > 0 ? matched : activeDoctors.slice(0, 1)).map((d) => d.id);
+      } else {
+        targetDoctorIds = [req.user.id];
+      }
+
+      for (const docId of targetDoctorIds) {
+        const [link] = await db.DoctorPatient.findOrCreate({
+          where: { doctor_id: docId, patient_id: patient.id },
+          defaults: {
+            doctor_id: docId,
+            patient_id: patient.id,
+            is_primary: currentAreas.length === 0,
+            status: 'active',
+            assigned_at: new Date(),
+          },
+          transaction: t,
+        });
+
+        if (link.status !== 'active') {
+          await link.update({ status: 'active' }, { transaction: t });
+        }
+      }
+
+      return { patientId: patient.id, assignedAreas: patient.assigned_areas, alreadyHadArea };
+    });
+
+    const fullPatient = await db.Patient.findByPk(result.patientId, {
+      include: [
+        { model: db.User, as: 'user', attributes: ['id', 'full_name', 'email', 'cedula', 'phone'] },
+        { model: db.Medication, as: 'medications', where: { status: 'active' }, required: false },
+      ],
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: result.alreadyHadArea
+        ? `Datos clínicos actualizados para ${targetUser.full_name} en el área ${cleanArea}.`
+        : `${targetUser.full_name} fue agregado correctamente al área ${cleanArea}.`,
+      data: {
+        patient: fullPatient,
+        assigned_areas: fullPatient.assigned_areas || [],
+        added_area: cleanArea,
+        already_had_area: result.alreadyHadArea,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function getPatientDetail(req, res, next) {
   try {
     await assertDoctorCanAccessPatient(req.user, Number(req.params.id));
 
     const patient = await db.Patient.findByPk(req.params.id, {
       include: [
-        { model: db.User, as: 'user', attributes: ['id', 'full_name', 'email', 'cedula', 'phone'] },
+        { model: db.User, as: 'user', attributes: ['id', 'full_name', 'email', 'cedula', 'phone', 'created_at'] },
         { model: db.ClinicalOrder, as: 'clinicalOrders' },
         {
           model: db.DiagnosticStudy,
@@ -68,16 +419,82 @@ async function getPatientDetail(req, res, next) {
           include: [{ model: db.DiagnosticReport, as: 'reports' }],
         },
         {
+          model: db.DiagnosticReport,
+          as: 'diagnosticReports',
+          required: false,
+        },
+        {
           model: db.Medication,
           as: 'medications',
           include: [{ model: db.MedicationSchedule, as: 'schedules' }],
         },
         { model: db.Appointment, as: 'appointments' },
+        { model: db.DentalRecord, as: 'dentalRecord', required: false },
       ],
     });
 
     if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
-    return res.status(200).json({ success: true, data: patient });
+    return res.status(200).json({ success: true, data: scopePatientDetailForDoctor(patient, req.user) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updatePatientClinicalProfile(req, res, next) {
+  try {
+    const patientId = Number(req.params.id);
+    await assertDoctorCanAccessPatient(req.user, patientId);
+
+    const patient = await db.Patient.findByPk(patientId);
+    if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
+
+    const {
+      blood_type,
+      allergies,
+      chronic_conditions,
+      clinical_status,
+      insurance_info,
+      emergency_contact,
+      date_of_birth,
+      gender,
+    } = req.body;
+
+    await patient.update({
+      ...(blood_type !== undefined ? { blood_type: String(blood_type).trim() || null } : {}),
+      ...(allergies !== undefined ? { allergies: String(allergies).trim() || null } : {}),
+      ...(chronic_conditions !== undefined ? { chronic_conditions: String(chronic_conditions).trim() || null } : {}),
+      ...(clinical_status !== undefined && clinical_status !== '' ? { clinical_status } : {}),
+      ...(insurance_info !== undefined ? { insurance_info: String(insurance_info).trim() || null } : {}),
+      ...(emergency_contact !== undefined ? { emergency_contact: String(emergency_contact).trim() || null } : {}),
+      ...(date_of_birth !== undefined && date_of_birth !== '' ? { date_of_birth } : {}),
+      ...(gender !== undefined && gender !== '' ? { gender } : {}),
+    });
+
+    const updated = await db.Patient.findByPk(patientId, {
+      include: [
+        { model: db.User, as: 'user', attributes: ['id', 'full_name', 'email', 'cedula', 'phone', 'created_at'] },
+        { model: db.ClinicalOrder, as: 'clinicalOrders' },
+        {
+          model: db.DiagnosticStudy,
+          as: 'diagnosticStudies',
+          include: [{ model: db.DiagnosticReport, as: 'reports' }],
+        },
+        { model: db.DiagnosticReport, as: 'diagnosticReports', required: false },
+        {
+          model: db.Medication,
+          as: 'medications',
+          include: [{ model: db.MedicationSchedule, as: 'schedules' }],
+        },
+        { model: db.Appointment, as: 'appointments' },
+        { model: db.DentalRecord, as: 'dentalRecord', required: false },
+      ],
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Expediente clínico actualizado correctamente.',
+      data: scopePatientDetailForDoctor(updated, req.user),
+    });
   } catch (err) {
     return next(err);
   }
@@ -104,7 +521,13 @@ async function listReports(req, res, next) {
       order: [['created_at', 'DESC']],
     });
 
-    return res.status(200).json({ success: true, data: reports });
+    const scopedReports = isDentalDoctor(req.user)
+      ? reports.filter(
+          (r) => !isOtherMedicalBranchText(`${r.study?.title || ''} ${r.findings || ''} ${r.conclusion || ''}`)
+        )
+      : reports;
+
+    return res.status(200).json({ success: true, data: scopedReports });
   } catch (err) {
     return next(err);
   }
@@ -261,7 +684,11 @@ async function getDoctorAppointments(req, res, next) {
       order: [['scheduled_at', 'ASC']],
     });
 
-    return res.status(200).json({ success: true, data: appointments });
+    const scopedAppointments = isDentalDoctor(req.user)
+      ? appointments.filter((a) => !isOtherMedicalBranchText(`${a.reason || ''} ${a.preparation_notes || ''}`))
+      : appointments;
+
+    return res.status(200).json({ success: true, data: scopedAppointments });
   } catch (err) {
     return next(err);
   }
@@ -309,6 +736,27 @@ async function updateAppointmentStatus(req, res, next) {
   }
 }
 
+async function deleteAppointment(req, res, next) {
+  try {
+    const appointment = await db.Appointment.findByPk(req.params.id);
+    if (!appointment) throw new AppError('Cita médica no encontrada.', 404, 'APPOINTMENT_NOT_FOUND');
+
+    const isAdmin = req.user.roles.includes('admin');
+    if (!isAdmin && Number(appointment.doctor_id) !== Number(req.user.id)) {
+      throw new AppError('No tiene permiso para eliminar esta cita.', 403, 'APPOINTMENT_FORBIDDEN');
+    }
+
+    await appointment.destroy();
+    return res.status(200).json({
+      success: true,
+      message: 'Cita eliminada del registro correctamente.',
+      data: { id: Number(req.params.id) },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function listClinicalDocuments(req, res, next) {
   try {
     const where = req.query.category ? { category: req.query.category } : {};
@@ -337,9 +785,151 @@ async function createClinicalDocument(req, res, next) {
   }
 }
 
+/**
+ * Calcula métricas agregadas a partir de un arreglo de 32 piezas FDI.
+ */
+function summarizeTeethMetrics(teeth = []) {
+  const list = Array.isArray(teeth) ? teeth : [];
+  const isWisdom = (fdi) => [18, 28, 38, 48].includes(Number(fdi));
+  const presentCount = list.filter((t) => t.present !== false && t.status !== 'missing').length;
+  const missingCount = list.filter((t) => (t.present === false || t.status === 'missing') && !isWisdom(t.fdi)).length;
+  const cariesDeepCount = list.filter((t) => t.present !== false && (t.status === 'caries_deep' || t.status === 'endodontics')).length;
+  const cariesIncipCount = list.filter((t) => t.present !== false && t.status === 'caries_incipient').length;
+  const cariesCount = cariesDeepCount + cariesIncipCount;
+  const crookedCount = list.filter(
+    (t) =>
+      t.present !== false &&
+      (t.status === 'malocclusion' ||
+        Math.abs(t.alignment?.rotY || 0) > 0.12 ||
+        Math.abs(t.alignment?.tiltZ || 0) > 0.1 ||
+        Math.abs(t.alignment?.offsetZ || 0) > 0.028)
+  ).length;
+  const oralHealthScore = Math.max(
+    42,
+    Math.min(100, 100 - missingCount * 6 - cariesDeepCount * 9 - cariesIncipCount * 4 - Math.round(crookedCount * 2))
+  );
+  return { presentCount, missingCount, cariesCount, crookedCount, oralHealthScore };
+}
+
+function formatDentalRecord(rec) {
+  if (!rec) return null;
+  return {
+    id: rec.id,
+    patient_id: rec.patient_id,
+    study_id: rec.last_study_id,
+    report_id: rec.last_report_id,
+    oral_health_score: rec.oral_health_score,
+    present_count: rec.present_count,
+    missing_count: rec.missing_count,
+    crooked_count: rec.crooked_count,
+    caries_count: rec.caries_count,
+    occlusion_class: rec.occlusion_class,
+    ai_summary: rec.ai_summary,
+    clinical_notes: rec.clinical_notes || '',
+    teeth: Array.isArray(rec.teeth_json) ? rec.teeth_json : [],
+    reference_photos: rec.reference_photos_json || [],
+    treatment_plan: rec.treatment_plan_json || null,
+    updated_at: rec.updated_at,
+  };
+}
+
+/**
+ * Obtiene el expediente dental 3D guardado (modelo 32 piezas + odontograma + fotos + plan) de un paciente.
+ */
+async function getPatientDentalRecord(req, res, next) {
+  try {
+    const patientId = Number(req.params.id);
+    await assertDoctorCanAccessPatient(req.user, patientId);
+
+    const patient = await db.Patient.findByPk(patientId, {
+      include: [{ model: db.User, as: 'user', attributes: ['id', 'full_name', 'cedula'] }],
+    });
+    if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
+
+    const record = await db.DentalRecord.findOne({ where: { patient_id: patientId } });
+    return res.status(200).json({
+      success: true,
+      data: {
+        has_record: Boolean(record),
+        patient_id: patientId,
+        patient_name: patient.user?.full_name || null,
+        record: formatDentalRecord(record),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Guarda o actualiza en MySQL el modelo 3D, odontograma, fotografías y plan de costos del paciente.
+ */
+async function upsertPatientDentalRecord(req, res, next) {
+  try {
+    const patientId = Number(req.params.id);
+    await assertDoctorCanAccessPatient(req.user, patientId);
+
+    const patient = await db.Patient.findByPk(patientId);
+    if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
+
+    const existing = await db.DentalRecord.findOne({ where: { patient_id: patientId } });
+    const incomingTeeth = Array.isArray(req.body.teeth) ? req.body.teeth : existing?.teeth_json || [];
+    const metrics = summarizeTeethMetrics(incomingTeeth);
+
+    const payload = {
+      patient_id: patientId,
+      tenant_id: req.user.tenant_id || patient.tenant_id || null,
+      doctor_id: req.user.id,
+      last_study_id: req.body.study_id !== undefined ? req.body.study_id : existing?.last_study_id || null,
+      last_report_id: req.body.report_id !== undefined ? req.body.report_id : existing?.last_report_id || null,
+      oral_health_score: req.body.oral_health_score !== undefined ? Number(req.body.oral_health_score) : metrics.oralHealthScore,
+      present_count: metrics.presentCount,
+      missing_count: metrics.missingCount,
+      crooked_count: metrics.crookedCount,
+      caries_count: metrics.cariesCount,
+      occlusion_class: req.body.occlusion_class !== undefined ? req.body.occlusion_class : existing?.occlusion_class || null,
+      ai_summary: req.body.ai_summary !== undefined ? req.body.ai_summary : existing?.ai_summary || null,
+      clinical_notes: req.body.clinical_notes !== undefined ? req.body.clinical_notes : existing?.clinical_notes || null,
+      teeth_json: incomingTeeth,
+    };
+
+    if (req.body.reference_photos !== undefined) {
+      payload.reference_photos_json = Array.isArray(req.body.reference_photos) ? req.body.reference_photos : [];
+    }
+    if (req.body.treatment_plan !== undefined) {
+      payload.treatment_plan_json = req.body.treatment_plan;
+    }
+
+    let saved;
+    if (existing) {
+      await existing.update(payload);
+      saved = existing;
+    } else {
+      saved = await db.DentalRecord.create(payload);
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        has_record: true,
+        patient_id: patientId,
+        record: formatDentalRecord(saved),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
+  listClinicDoctors,
   getMyPatients,
+  lookupRegisteredPatients,
+  assignRegisteredPatient,
   getPatientDetail,
+  updatePatientClinicalProfile,
+  getPatientDentalRecord,
+  upsertPatientDentalRecord,
   listReports,
   createClinicalOrder,
   createDiagnosticStudy,
@@ -348,6 +938,7 @@ module.exports = {
   getDoctorAppointments,
   createAppointment,
   updateAppointmentStatus,
+  deleteAppointment,
   listClinicalDocuments,
   createClinicalDocument,
   assertDoctorCanAccessPatient,

@@ -1,10 +1,51 @@
 import { apiRequest } from './api';
 
+/**
+ * Desenvuelve la respuesta estándar de executeAuditedAgent ({ run_id, provider, model, data })
+ * para que todos los componentes reciban directamente los campos del agente junto a sus metadatos.
+ */
+function unwrapAgentResponse(res) {
+  const envelope = res?.data;
+  if (envelope && typeof envelope === 'object' && envelope.data && typeof envelope.data === 'object') {
+    return {
+      ...res,
+      data: {
+        ...envelope.data,
+        run_id: envelope.run_id,
+        provider: envelope.provider,
+        model: envelope.model,
+        latency_ms: envelope.latency_ms,
+      },
+    };
+  }
+  return res;
+}
+
 export const clinicalApi = {
-  // Pacientes
+  // Pacientes y especialistas
+  getClinicDoctors: () => apiRequest('/clinical/doctors'),
   getPatients: (status) =>
     apiRequest(`/clinical/patients${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  lookupRegisteredPatients: (query = '') =>
+    apiRequest(`/clinical/patients/lookup${query ? `?q=${encodeURIComponent(query)}` : ''}`),
+  assignRegisteredPatient: (payload) =>
+    apiRequest('/clinical/patients/assign', {
+      method: 'POST',
+      body: payload,
+    }),
   getPatientDetail: (id) => apiRequest(`/clinical/patients/${id}`),
+  updatePatientClinicalProfile: (id, payload) =>
+    apiRequest(`/clinical/patients/${id}/clinical-profile`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+  getPatientDentalRecord: (patientId) =>
+    apiRequest(`/clinical/patients/${patientId}/dental-record`),
+  savePatientDentalRecord: (patientId, payload) =>
+    apiRequest(`/clinical/patients/${patientId}/dental-record`, {
+      method: 'PUT',
+      body: payload,
+    }),
 
   // Reportes y Validación Médica
   getReports: (status) =>
@@ -33,6 +74,10 @@ export const clinicalApi = {
       method: 'PATCH',
       body: { status },
     }),
+  deleteAppointment: (id) =>
+    apiRequest(`/clinical/appointments/${id}`, {
+      method: 'DELETE',
+    }),
 
   // Protocolos clínicos
   getDocuments: (category) =>
@@ -41,34 +86,134 @@ export const clinicalApi = {
     apiRequest('/clinical/documents', { method: 'POST', body: payload }),
 
   // Agentes IA Clínicos (auditados en backend)
-  runRadiologyPreAnalysis: ({ study_id, clinical_notes }) =>
-    apiRequest('/agents/radiology-pre-analysis', {
-      method: 'POST',
-      body: { study_id: Number(study_id), clinical_notes: clinical_notes || undefined },
-    }),
-  runMedicationInteraction: ({ patient_id, additional_substances = [] }) =>
-    apiRequest('/agents/medication-interaction', {
-      method: 'POST',
-      body: {
-        patient_id: patient_id ? Number(patient_id) : undefined,
-        additional_substances,
-      },
-    }),
-  runClinicalRag: ({ query, category, patient_id }) =>
-    apiRequest('/agents/clinical-rag', {
-      method: 'POST',
-      body: {
-        query,
-        category: category || undefined,
-        patient_id: patient_id ? Number(patient_id) : undefined,
-      },
-    }),
-  runTriageAutomation: ({ patient_id, task_type = 'triage_orders' } = {}) =>
-    apiRequest('/agents/triage-automation', {
-      method: 'POST',
-      body: {
-        patient_id: patient_id ? Number(patient_id) : undefined,
-        task_type,
-      },
-    }),
+  runRadiologyPreAnalysis: async ({ study_id, clinical_notes }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/radiology-pre-analysis', {
+        method: 'POST',
+        body: { study_id: Number(study_id), clinical_notes: clinical_notes || undefined },
+      })
+    ),
+  runMedicationInteraction: async ({ patient_id, additional_substances = [] }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/medication-interaction', {
+        method: 'POST',
+        body: {
+          patient_id: patient_id ? Number(patient_id) : undefined,
+          additional_substances,
+        },
+      })
+    ),
+  runClinicalRag: async ({ query, category, patient_id }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/clinical-rag', {
+        method: 'POST',
+        body: {
+          query,
+          category: category || undefined,
+          patient_id: patient_id ? Number(patient_id) : undefined,
+        },
+      })
+    ),
+  runTriageAutomation: async ({ patient_id, task_type = 'triage_orders' } = {}) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/triage-automation', {
+        method: 'POST',
+        body: {
+          patient_id: patient_id ? Number(patient_id) : undefined,
+          task_type,
+        },
+      })
+    ),
+
+  // Agentes IA exclusivos de Odontología
+  runDental3DAnalysis: async ({ patient_id, images = [], clinical_notes = '', vision_analysis = null }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/dental-3d-analysis', {
+        method: 'POST',
+        body: {
+          patient_id: Number(patient_id),
+          images,
+          clinical_notes: clinical_notes || undefined,
+          vision_analysis: vision_analysis || undefined,
+        },
+      })
+    ),
+  runDentalTreatmentPlanner: async ({ patient_id, teeth_findings = [], budget_mode = 'phased' }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/dental-treatment-planner', {
+        method: 'POST',
+        body: {
+          patient_id: Number(patient_id),
+          teeth_findings,
+          budget_mode,
+        },
+      })
+    ),
+  runDentalPeriodontalRisk: async ({ patient_id, planned_procedure, probing_notes }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/dental-periodontal-risk', {
+        method: 'POST',
+        body: {
+          patient_id: Number(patient_id),
+          planned_procedure,
+          probing_notes: probing_notes || undefined,
+        },
+      })
+    ),
+  runDentalVoiceSoap: async ({ patient_id, dictation_text }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/dental-voice-soap', {
+        method: 'POST',
+        body: {
+          patient_id: patient_id ? Number(patient_id) : undefined,
+          dictation_text,
+        },
+      })
+    ),
+  runDentalPdfExtractor: async ({
+    patient_id,
+    pdf_name,
+    pdf_size_kb,
+    page_count,
+    extracted_text,
+    extracted_pages = [],
+    clinical_notes = '',
+    vision_analysis = null,
+  }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/dental-pdf-extractor', {
+        method: 'POST',
+        body: {
+          patient_id: Number(patient_id),
+          pdf_name,
+          pdf_size_kb,
+          page_count,
+          extracted_text: extracted_text || undefined,
+          extracted_pages,
+          clinical_notes: clinical_notes || undefined,
+          vision_analysis: vision_analysis || undefined,
+        },
+      })
+    ),
+
+  // Agente Especialista Clínico IA Higea
+  runMultidisciplinaryAdvisor: async ({
+    patient_id,
+    specialty_focus = 'Medicina Integral Multidisciplinaria',
+    clinical_question = '',
+    teeth_findings = [],
+    planned_procedures = [],
+  }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/multidisciplinary-advisor', {
+        method: 'POST',
+        body: {
+          patient_id: Number(patient_id),
+          specialty_focus,
+          clinical_question: clinical_question || undefined,
+          teeth_findings,
+          planned_procedures,
+        },
+      })
+    ),
 };

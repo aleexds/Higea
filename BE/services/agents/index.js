@@ -8,6 +8,14 @@ const { runClinicalRag } = require('./clinicalRag.agent');
 const { runTriageAutomation } = require('./triageAutomation.agent');
 const { runMetricsAnalyst } = require('./metricsAnalyst.agent');
 const { runComplianceGovernance } = require('./complianceGovernance.agent');
+const {
+  runDental3DAnalysis,
+  runDentalTreatmentPlanner,
+  runDentalPeriodontalRisk,
+  runDentalVoiceSoap,
+  runDentalPdfExtractor,
+} = require('./dental.agents');
+const { runMultidisciplinaryClinicalAdvisor } = require('./multidisciplinaryAdvisor.agent');
 
 module.exports = {
   runRadiologyPreAnalysis,
@@ -18,4 +26,10 @@ module.exports = {
   runTriageAutomation,
   runMetricsAnalyst,
   runComplianceGovernance,
+  runDental3DAnalysis,
+  runDentalTreatmentPlanner,
+  runDentalPeriodontalRisk,
+  runDentalVoiceSoap,
+  runDentalPdfExtractor,
+  runMultidisciplinaryClinicalAdvisor,
 };

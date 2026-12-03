@@ -128,6 +128,7 @@ async function register({
           tenant_id: user.tenant_id,
           medical_record_number: mrn,
           clinical_status: 'stable',
+          assigned_areas: null, // Sin área clínica al registrarse; solo se asigna cuando un médico lo añade
         },
         { transaction: t }
       );

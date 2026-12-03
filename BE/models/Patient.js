@@ -20,6 +20,44 @@ module.exports = (sequelize, DataTypes) => {
       },
       insurance_info: { type: DataTypes.STRING(150), allowNull: true },
       emergency_contact: { type: DataTypes.STRING(150), allowNull: true },
+      assigned_areas: {
+        type: DataTypes.JSON,
+        allowNull: true,
+        defaultValue: null,
+        get() {
+          const raw = this.getDataValue('assigned_areas');
+          if (!raw) return [];
+          if (Array.isArray(raw)) return raw;
+          try {
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+          } catch {
+            return [];
+          }
+        },
+        set(val) {
+          if (!val || (Array.isArray(val) && val.length === 0)) {
+            this.setDataValue('assigned_areas', null);
+          } else {
+            const arr = Array.isArray(val) ? val : [String(val)];
+            const deduped = [];
+            const seen = new Set();
+            arr.forEach((item) => {
+              const clean = String(item || '').trim();
+              if (!clean) return;
+              const key = clean
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '');
+              if (!seen.has(key)) {
+                seen.add(key);
+                deduped.push(clean);
+              }
+            });
+            this.setDataValue('assigned_areas', deduped.length > 0 ? deduped : null);
+          }
+        },
+      },
     },
     { tableName: 'patients', underscored: true }
   );
@@ -38,6 +76,7 @@ module.exports = (sequelize, DataTypes) => {
     Patient.hasMany(models.DiagnosticReport, { foreignKey: 'patient_id', as: 'diagnosticReports' });
     Patient.hasMany(models.Medication, { foreignKey: 'patient_id', as: 'medications' });
     Patient.hasMany(models.Appointment, { foreignKey: 'patient_id', as: 'appointments' });
+    Patient.hasOne(models.DentalRecord, { foreignKey: 'patient_id', as: 'dentalRecord' });
   };
 
   return Patient;

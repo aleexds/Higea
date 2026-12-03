@@ -10,14 +10,33 @@ import {
   CheckCircle2,
   ClipboardList,
   Phone,
+  Mail,
   ShieldAlert,
+  UserPlus,
+  Building2,
+  HeartPulse,
+  Calendar,
+  Clock,
+  Edit3,
+  Stethoscope,
+  Activity,
+  ShieldCheck,
+  User,
 } from 'lucide-react';
 import { clinicalApi } from '../../services/clinicalApi';
+import AddRegisteredPatientModal from './AddRegisteredPatientModal';
 
 const STATUS_BADGE = {
   stable: { label: 'Estable', bg: 'rgba(13, 148, 136, 0.12)', color: '#0F766E' },
   observation: { label: 'En observación', bg: 'rgba(245, 158, 11, 0.16)', color: '#B45309' },
   critical: { label: 'Prioritario', bg: 'rgba(239, 68, 68, 0.14)', color: '#B91C1C' },
+};
+
+const GENDER_LABELS = {
+  M: 'Masculino',
+  F: 'Femenino',
+  other: 'Otro',
+  unspecified: 'No especificado',
 };
 
 const MODALITY_LABELS = {
@@ -36,6 +55,13 @@ const ORDER_TYPES = {
   consultation: 'Interconsulta',
 };
 
+const PRIORITY_BADGE = {
+  low: { label: 'Baja', bg: '#F1F5F9', color: '#475569' },
+  normal: { label: 'Normal', bg: 'rgba(13, 148, 136, 0.11)', color: '#0F766E' },
+  high: { label: 'Alta', bg: 'rgba(245, 158, 11, 0.16)', color: '#B45309' },
+  urgent: { label: 'Urgente', bg: 'rgba(239, 68, 68, 0.14)', color: '#B91C1C' },
+};
+
 const TIME_SLOTS = [
   { value: 'morning', label: 'Mañana' },
   { value: 'noon', label: 'Mediodía' },
@@ -43,23 +69,119 @@ const TIME_SLOTS = [
   { value: 'night', label: 'Noche' },
 ];
 
-export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJumpToValidation }) {
+const BLOOD_TYPES = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
+
+function isRealClinicalAlert(val) {
+  const clean = String(val || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return Boolean(
+    clean &&
+      ![
+        'ninguna',
+        'ninguno',
+        'ninguna conocida',
+        'ninguno conocido',
+        'ninguna registrada',
+        'no refiere',
+        'no conocidas',
+        'sin alergias',
+        'sin alergias conocidas',
+        'sin antecedentes',
+        'n/a',
+        'na',
+        '-',
+      ].includes(clean)
+  );
+}
+
+function calcAge(dob) {
+  if (!dob) return null;
+  const parsed = new Date(dob);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return Math.max(0, Math.floor((Date.now() - parsed.getTime()) / (365.25 * 24 * 60 * 60 * 1000)));
+}
+
+function getInitials(name = '') {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'PT';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function formatDateCR(iso, includeTime = false) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString('es-CR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    ...(includeTime ? { hour: '2-digit', minute: '2-digit' } : {}),
+  });
+}
+
+const DENTAL_MODALITY_LABELS = {
+  xray: 'Radiografía Panorámica / Periapical',
+  ct: 'CBCT / Tomografía Dental 3D',
+  other: 'Cefalometría / Escaneo Intraoral',
+};
+
+const DENTAL_ORDER_TYPES = {
+  radiology: 'Imagenología Dental',
+  laboratory: 'Laboratorio Ortodoncia / Prótesis',
+  pharmacy: 'Farmacia Odontológica',
+  consultation: 'Interconsulta Odontológica',
+};
+
+function isDentalAreaName(area) {
+  return /ortodon|odont|periodon|endodon|maxilo|dental|rehabilitaci[oó]n oral/i.test(String(area || ''));
+}
+
+export default function DoctorPatientsPanel({
+  patients = [],
+  doctorSpecialty = '',
+  allowReceptionActions = false,
+  onDataChanged,
+  onJumpToValidation,
+  onOpenPatientScanner3D,
+}) {
+  const isDentist = useMemo(() => /odontolog|ortodon|dent/i.test(doctorSpecialty || ''), [doctorSpecialty]);
+  const activeModalities = isDentist ? DENTAL_MODALITY_LABELS : MODALITY_LABELS;
+  const activeOrderTypes = isDentist ? DENTAL_ORDER_TYPES : ORDER_TYPES;
+
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState(patients[0]?.id || null);
   const [detail, setDetail] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [activeAction, setActiveAction] = useState(null); // 'order' | 'study' | 'medication' | null
+  const [ehrTab, setEhrTab] = useState('summary'); // 'summary' | 'studies' | 'medications' | 'history'
+  const [activeAction, setActiveAction] = useState(null); // 'edit' | 'order' | 'study' | 'medication' | null
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [aiResult, setAiResult] = useState(null);
   const [aiBusyId, setAiBusyId] = useState(null);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [editingAreaPatient, setEditingAreaPatient] = useState(null);
 
   // Formularios inline
+  const [profileForm, setProfileForm] = useState({
+    clinical_status: 'stable',
+    blood_type: '',
+    gender: 'unspecified',
+    date_of_birth: '',
+    allergies: '',
+    chronic_conditions: '',
+    insurance_info: '',
+    emergency_contact: '',
+  });
   const [orderForm, setOrderForm] = useState({ order_type: 'radiology', title: '', priority: 'normal', description: '' });
-  const [studyForm, setStudyForm] = useState({ modality: 'ct', title: '' });
+  const [studyForm, setStudyForm] = useState({ modality: isDentist ? 'xray' : 'ct', title: '' });
   const [medForm, setMedForm] = useState({
     name: '',
     dosage: '',
+    route: 'oral',
     instructions: '',
     food_warnings: '',
     start_date: new Date().toISOString().slice(0, 10),
@@ -78,9 +200,23 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
     if (!id) return;
     setLoadingDetail(true);
     setAiResult(null);
+    setActiveAction(null);
     try {
       const res = await clinicalApi.getPatientDetail(id);
-      setDetail(res?.data || null);
+      const data = res?.data || null;
+      setDetail(data);
+      if (data) {
+        setProfileForm({
+          clinical_status: data.clinical_status || 'stable',
+          blood_type: data.blood_type || '',
+          gender: data.gender || 'unspecified',
+          date_of_birth: data.date_of_birth || '',
+          allergies: data.allergies || '',
+          chronic_conditions: data.chronic_conditions || '',
+          insurance_info: data.insurance_info || '',
+          emergency_contact: data.emergency_contact || '',
+        });
+      }
     } catch (err) {
       setFeedback({ type: 'error', text: err?.message || 'No se pudo cargar el expediente.' });
     } finally {
@@ -103,6 +239,115 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
     });
   }, [patients, search]);
 
+  // Resumen dental si existe `dentalRecord`
+  const dentalStats = useMemo(() => {
+    const rec = detail?.dentalRecord;
+    if (!rec) return null;
+    const teeth = Array.isArray(rec.teeth_json) ? rec.teeth_json : [];
+    const isWisdom = (fdi) => [18, 28, 38, 48].includes(Number(fdi));
+    const caries = teeth.filter((t) => t.present !== false && ['caries_deep', 'caries_incipient', 'endodontics'].includes(t.status));
+    const missing = teeth.filter((t) => !isWisdom(t.fdi) && (t.present === false || t.status === 'missing'));
+    const crooked = teeth.filter((t) => t.present !== false && t.status === 'malocclusion');
+    const planTotal = rec.treatment_plan_json?.total_crc || null;
+    return {
+      score: rec.oral_health_score ?? 100,
+      occlusion: rec.occlusion_class || 'Registrado',
+      cariesCount: caries.length,
+      missingCount: missing.length,
+      crookedCount: crooked.length,
+      planTotal,
+      updatedAt: rec.updated_at || rec.updatedAt,
+    };
+  }, [detail]);
+
+  // Línea de tiempo cronológica unificada del expediente
+  const timelineEvents = useMemo(() => {
+    if (!detail) return [];
+    const items = [];
+    (detail.appointments || []).forEach((a) => {
+      items.push({
+        id: `appt-${a.id}`,
+        date: a.scheduled_at,
+        kind: 'Cita',
+        title: a.reason,
+        meta: `${a.modality === 'telehealth' ? 'Teleconsulta' : 'Presencial'} · Estado: ${a.status}`,
+        tone: '#0D9488',
+      });
+    });
+    (detail.diagnosticReports || []).forEach((r) => {
+      items.push({
+        id: `rep-${r.id}`,
+        date: r.validated_at || r.created_at || r.createdAt,
+        kind: r.status === 'approved' ? 'Reporte Firmado' : 'Reporte Pendiente',
+        title: (r.conclusion || r.findings || `Reporte clínico #${r.id}`).slice(0, 120),
+        meta: `Prioridad: ${r.priority || 'normal'} · Estado: ${r.status}`,
+        tone: r.status === 'approved' ? '#0F766E' : '#D97706',
+      });
+    });
+    (detail.diagnosticStudies || []).forEach((st) => {
+      items.push({
+        id: `st-${st.id}`,
+        date: st.performed_at || st.created_at || st.createdAt,
+        kind: activeModalities[st.modality] || MODALITY_LABELS[st.modality] || 'Estudio',
+        title: st.title,
+        meta: `${st.reports?.length || 0} reporte(s) asociado(s)`,
+        tone: '#14B8A6',
+      });
+    });
+    (detail.medications || []).forEach((m) => {
+      items.push({
+        id: `med-${m.id}`,
+        date: m.start_date || m.created_at || m.createdAt,
+        kind: 'Receta',
+        title: `${m.name} ${m.dosage}`.trim(),
+        meta: m.instructions || `Vía ${m.route || 'oral'}`,
+        tone: '#0D9488',
+      });
+    });
+    (detail.clinicalOrders || []).forEach((o) => {
+      items.push({
+        id: `ord-${o.id}`,
+        date: o.created_at || o.createdAt,
+        kind: `Orden · ${activeOrderTypes[o.order_type] || ORDER_TYPES[o.order_type] || o.order_type}`,
+        title: o.title,
+        meta: `Prioridad: ${o.priority}`,
+        tone: '#0F172A',
+      });
+    });
+
+    return items
+      .filter((x) => x.date)
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .slice(0, 10);
+  }, [detail]);
+
+  const handleSaveClinicalProfile = async (e) => {
+    e.preventDefault();
+    if (!detail) return;
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await clinicalApi.updatePatientClinicalProfile(detail.id, {
+        clinical_status: profileForm.clinical_status,
+        blood_type: profileForm.blood_type || undefined,
+        gender: profileForm.gender,
+        date_of_birth: profileForm.date_of_birth || undefined,
+        allergies: profileForm.allergies,
+        chronic_conditions: profileForm.chronic_conditions,
+        insurance_info: profileForm.insurance_info,
+        emergency_contact: profileForm.emergency_contact,
+      });
+      if (res?.data) setDetail(res.data);
+      setActiveAction(null);
+      setFeedback({ type: 'success', text: 'Expediente clínico actualizado en MySQL correctamente.' });
+      onDataChanged?.();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudieron guardar los cambios clínicos.' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleCreateOrder = async (e) => {
     e.preventDefault();
     if (!detail || !orderForm.title.trim()) return;
@@ -118,11 +363,11 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
       });
       setOrderForm({ order_type: 'radiology', title: '', priority: 'normal', description: '' });
       setActiveAction(null);
-      setFeedback({ type: 'success', text: 'Orden clínica creada correctamente.' });
+      setFeedback({ type: 'success', text: 'Orden clínica registrada en el expediente.' });
       await loadDetail(detail.id);
       onDataChanged?.();
     } catch (err) {
-      setFeedback({ type: 'error', text: err?.message || 'No se pudo crear la orden.' });
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo crear la orden clínica.' });
     } finally {
       setSubmitting(false);
     }
@@ -141,7 +386,7 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
       });
       setStudyForm({ modality: 'ct', title: '' });
       setActiveAction(null);
-      setFeedback({ type: 'success', text: 'Estudio diagnóstico registrado. Ya puedes generar un pre-informe con IA.' });
+      setFeedback({ type: 'success', text: 'Estudio diagnóstico registrado. Puedes generar un pre-informe con IA.' });
       await loadDetail(detail.id);
       onDataChanged?.();
     } catch (err) {
@@ -161,33 +406,25 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
         patient_id: detail.id,
         name: medForm.name.trim(),
         dosage: medForm.dosage.trim(),
+        route: medForm.route || 'oral',
         instructions: medForm.instructions.trim() || undefined,
         food_warnings: medForm.food_warnings.trim() || undefined,
         start_date: medForm.start_date,
         schedules: [
           {
             time_of_day: medForm.time_of_day,
-            scheduled_time: `${medForm.scheduled_time}:00`,
-            dose_amount: medForm.dose_amount || '1 tableta',
+            scheduled_time: medForm.scheduled_time,
+            dose_amount: medForm.dose_amount || '1 dosis',
           },
         ],
       });
-      setMedForm({
-        name: '',
-        dosage: '',
-        instructions: '',
-        food_warnings: '',
-        start_date: new Date().toISOString().slice(0, 10),
-        time_of_day: 'morning',
-        scheduled_time: '08:00',
-        dose_amount: '1 tableta',
-      });
+      setMedForm((prev) => ({ ...prev, name: '', dosage: '', instructions: '', food_warnings: '' }));
       setActiveAction(null);
-      setFeedback({ type: 'success', text: 'Receta registrada y sincronizada con el horario del paciente.' });
+      setFeedback({ type: 'success', text: 'Medicamento y horario prescritos correctamente.' });
       await loadDetail(detail.id);
       onDataChanged?.();
     } catch (err) {
-      setFeedback({ type: 'error', text: err?.message || 'No se pudo guardar la receta.' });
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo prescribir el medicamento.' });
     } finally {
       setSubmitting(false);
     }
@@ -199,21 +436,17 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
     try {
       const res = await clinicalApi.runRadiologyPreAnalysis({
         study_id: study.id,
-        clinical_notes: `Revisión solicitada para ${detail?.user?.full_name || 'paciente'} (${study.title}).`,
+        clinical_notes: `Estudio ${study.title} de ${detail?.user?.full_name || 'paciente'}.`,
       });
       setFeedback({
         type: 'success',
-        text: 'Pre-informe IA generado en estado «Por validar». Revísalo y fírmalo en la bandeja de Validación Médica.',
+        text: `Borrador de pre-análisis generado (${res?.data?.priority || 'normal'}). Revísalo en Validación y Firma Médica.`,
         jumpToValidation: true,
-      });
-      setAiResult({
-        title: `Pre-informe IA · ${study.title}`,
-        body: res?.data?.report?.findings || res?.data?.summary || 'Borrador diagnóstico listo para firma médica.',
       });
       await loadDetail(detail.id);
       onDataChanged?.();
     } catch (err) {
-      setFeedback({ type: 'error', text: err?.message || 'No se pudo ejecutar el asistente de imágenes.' });
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo ejecutar el pre-análisis IA.' });
     } finally {
       setAiBusyId(null);
     }
@@ -226,14 +459,19 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
     try {
       const res = await clinicalApi.runMedicationInteraction({
         patient_id: detail.id,
-        additional_substances: ['Contraste yodado'],
+        additional_substances: isDentist
+          ? ['Anestésico local con epinefrina', 'Antibiótico / Analgésico odontológico']
+          : ['Contraste yodado'],
       });
       const data = res?.data || {};
       setAiResult({
-        title: 'Verificación de Medicamentos y Contraste (Asistente IA)',
+        title: isDentist
+          ? 'Verificación de Seguridad Farmacológica Odontológica (IA)'
+          : 'Verificación de Interacciones Farmacológicas (IA)',
         body: data.summary || data.recommendation || 'Análisis completado.',
         alerts: Array.isArray(data.alerts) ? data.alerts : [],
       });
+      setEhrTab('summary');
     } catch (err) {
       setFeedback({ type: 'error', text: err?.message || 'No se pudo verificar interacciones.' });
     } finally {
@@ -241,37 +479,94 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
     }
   };
 
+  const handleRunClinicalAiSummary = async () => {
+    if (!detail) return;
+    setAiBusyId('ai-ehr');
+    setFeedback(null);
+    try {
+      const res = await clinicalApi.runMultidisciplinaryAdvisor({
+        patient_id: detail.id,
+        specialty_focus: isDentist
+          ? 'Ortodoncia, Odontología y Seguridad Farmacológica en Sillón'
+          : doctorSpecialty || 'Medicina Clínica',
+        clinical_question: isDentist
+          ? 'Genera una valoración ejecutiva exclusivamente odontológica y ortodóntica del paciente destacando seguridad en sillón, alergias, manejo de anestesia y prioridades bucodentales.'
+          : 'Genera una valoración ejecutiva integral del expediente médico destacando riesgos, interacciones y próximos pasos prioritarios.',
+      });
+      const data = res?.data || {};
+      setAiResult({
+        title: isDentist
+          ? 'Valoración Odontológica y Ortodóntica IA Higea'
+          : 'Valoración Clínica Integral IA Higea',
+        body: data.direct_answer || data.general_multidisciplinary_advice || 'Evaluación generada.',
+        allergyAdvice: data.allergy_advice,
+        chronicAdvice: data.chronic_advice,
+        medAdvice: data.medication_advice,
+        specialties: Array.isArray(data.specialist_recommendations) ? data.specialist_recommendations : [],
+        redFlags: Array.isArray(data.red_flags) ? data.red_flags : [],
+      });
+      setEhrTab('summary');
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo generar el resumen clínico con IA.' });
+    } finally {
+      setAiBusyId(null);
+    }
+  };
+
+  const hasAllergyAlert = isRealClinicalAlert(detail?.allergies);
+  const hasChronicAlert = isRealClinicalAlert(detail?.chronic_conditions);
+  const ageYears = calcAge(detail?.date_of_birth);
+  const detailBadge = STATUS_BADGE[detail?.clinical_status] || STATUS_BADGE.stable;
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1.35rem', alignItems: 'start' }}>
-      {/* Columna izquierda: cartera de pacientes */}
-      <div className="higea-card" style={{ padding: '1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.9rem' }}>
-          <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', fontWeight: 500, fontSize: '1.05rem', color: '#0F172A' }}>
-            Cartera de Pacientes ({patients.length})
+    <div className="higea-ehr-layout">
+      {/* Columna izquierda: cartera compacta de pacientes */}
+      <aside className="higea-card" style={{ padding: '1.15rem', position: 'sticky', top: '86px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.85rem', flexWrap: 'wrap' }}>
+          <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: '0.98rem', color: '#0F172A' }}>
+            Cartera ({patients.length})
           </h2>
+          {allowReceptionActions ? (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingAreaPatient(null);
+                setAddModalOpen(true);
+              }}
+              className="btn-primary"
+              style={{ padding: '0.4rem 0.78rem', fontSize: '0.74rem' }}
+            >
+              <UserPlus size={13} /> Añadir
+            </button>
+          ) : (
+            <span style={{ fontSize: '0.67rem', color: '#0F766E', backgroundColor: '#F4FAF9', border: '1px solid rgba(13, 148, 136, 0.18)', padding: '0.18rem 0.52rem', borderRadius: '999px', fontWeight: 600 }}>
+              Admisión en Clínica
+            </span>
+          )}
         </div>
 
-        <div style={{ position: 'relative', marginBottom: '0.95rem' }}>
-          <Search size={16} color="#94A3B8" style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)' }} />
+        <div style={{ position: 'relative', marginBottom: '0.85rem' }}>
+          <Search size={15} color="#0D9488" style={{ position: 'absolute', left: '0.8rem', top: '50%', transform: 'translateY(-50%)' }} />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por nombre, cédula o expediente..."
+            placeholder="Buscar nombre, cédula o EXP..."
             className="higea-input"
-            style={{ paddingLeft: '2.4rem', fontSize: '0.86rem' }}
+            style={{ paddingLeft: '2.3rem', paddingBlock: '0.58rem', fontSize: '0.82rem' }}
           />
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: 'calc(100dvh - 250px)', overflowY: 'auto' }}>
           {filteredPatients.length === 0 ? (
-            <p style={{ margin: '1rem 0', fontSize: '0.86rem', color: '#64748B', textAlign: 'center' }}>
-              No se encontraron pacientes con ese criterio.
+            <p style={{ margin: '1rem 0', fontSize: '0.82rem', color: '#64748B', textAlign: 'center' }}>
+              Sin pacientes con ese criterio.
             </p>
           ) : (
             filteredPatients.map((p) => {
               const selected = p.id === selectedId;
               const badge = STATUS_BADGE[p.clinical_status] || STATUS_BADGE.stable;
+              const pHasAllergy = isRealClinicalAlert(p.allergies);
               return (
                 <button
                   key={p.id}
@@ -280,38 +575,74 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
                   style={{
                     width: '100%',
                     textAlign: 'left',
-                    padding: '0.95rem 1rem',
-                    borderRadius: '15px',
-                    border: selected ? '1px solid #0D9488' : '1px solid rgba(15, 23, 42, 0.08)',
-                    backgroundColor: selected ? 'rgba(13, 148, 136, 0.06)' : '#F8FAFC',
+                    padding: '0.8rem 0.88rem',
+                    borderRadius: '13px',
+                    border: selected ? '1.5px solid #0D9488' : '1px solid rgba(15, 23, 42, 0.08)',
+                    backgroundColor: selected ? '#F4FAF9' : '#FFFFFF',
                     transition: 'border-color 160ms ease, background-color 160ms ease',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                    <strong style={{ fontSize: '0.92rem', color: '#0F172A', fontWeight: 600 }}>
-                      {p.user?.full_name || 'Paciente'}
-                    </strong>
-                    <span
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                    <div
                       style={{
-                        fontSize: '0.68rem',
-                        fontWeight: 600,
-                        padding: '0.18rem 0.55rem',
-                        borderRadius: '999px',
-                        backgroundColor: badge.bg,
-                        color: badge.color,
-                        whiteSpace: 'nowrap',
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '10px',
+                        background: selected
+                          ? 'linear-gradient(135deg, #0D9488 0%, #14B8A6 100%)'
+                          : 'rgba(13, 148, 136, 0.1)',
+                        color: selected ? '#FFFFFF' : '#0F766E',
+                        fontWeight: 700,
+                        fontSize: '0.72rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
                       }}
                     >
-                      {badge.label}
-                    </span>
+                      {getInitials(p.user?.full_name)}
+                    </div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
+                        <strong style={{ fontSize: '0.86rem', color: '#0F172A', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {p.user?.full_name || 'Paciente'}
+                        </strong>
+                        <span style={{ fontSize: '0.63rem', fontWeight: 700, padding: '0.12rem 0.45rem', borderRadius: '999px', backgroundColor: badge.bg, color: badge.color, flexShrink: 0 }}>
+                          {badge.label}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '0.12rem' }}>
+                        {p.medical_record_number} · {p.user?.cedula || '—'}
+                      </div>
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.77rem', color: '#64748B', marginTop: '0.28rem' }}>
-                    {p.medical_record_number} · Céd. {p.user?.cedula || '—'}
-                  </div>
-                  {p.allergies && (
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.73rem', color: '#DC2626', marginTop: '0.35rem', fontWeight: 500 }}>
-                      <AlertTriangle size={12} />
-                      Alergia: {p.allergies}
+
+                  {Array.isArray(p.assigned_areas) &&
+                    p.assigned_areas.filter((a) => !isDentist || isDentalAreaName(a)).length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem', marginTop: '0.45rem' }}>
+                      {p.assigned_areas
+                        .filter((a) => !isDentist || isDentalAreaName(a))
+                        .map((area) => (
+                        <span
+                          key={area}
+                          style={{
+                            fontSize: '0.64rem',
+                            fontWeight: 600,
+                            padding: '0.1rem 0.45rem',
+                            borderRadius: '999px',
+                            backgroundColor: 'rgba(13, 148, 136, 0.1)',
+                            color: '#0F766E',
+                          }}
+                        >
+                          {area}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {pHasAllergy && (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', fontSize: '0.7rem', color: '#DC2626', marginTop: '0.35rem', fontWeight: 600 }}>
+                      <AlertTriangle size={11} /> Alergia: {p.allergies}
                     </div>
                   )}
                 </button>
@@ -319,17 +650,17 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
             })
           )}
         </div>
-      </div>
+      </aside>
 
-      {/* Columna derecha: expediente completo y acciones */}
-      <div style={{ gridColumn: 'span 2', display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+      {/* Columna derecha: Expediente Clínico Electrónico Completo */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem', minWidth: 0 }}>
         {feedback && (
           <div
             role="status"
             className="higea-card-swap"
             style={{
-              padding: '0.9rem 1.1rem',
-              borderRadius: '15px',
+              padding: '0.88rem 1.05rem',
+              borderRadius: '14px',
               backgroundColor: feedback.type === 'error' ? 'rgba(239, 68, 68, 0.08)' : 'rgba(13, 148, 136, 0.09)',
               border: feedback.type === 'error' ? '1px solid rgba(239, 68, 68, 0.28)' : '1px solid rgba(13, 148, 136, 0.25)',
               color: feedback.type === 'error' ? '#B91C1C' : '#0F766E',
@@ -338,20 +669,15 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
               justifyContent: 'space-between',
               gap: '0.75rem',
               flexWrap: 'wrap',
-              fontSize: '0.86rem',
+              fontSize: '0.85rem',
             }}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-              <CheckCircle2 size={17} />
+              <CheckCircle2 size={16} />
               {feedback.text}
             </span>
             {feedback.jumpToValidation && (
-              <button
-                type="button"
-                onClick={onJumpToValidation}
-                className="btn-primary"
-                style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
-              >
+              <button type="button" onClick={onJumpToValidation} className="btn-primary" style={{ padding: '0.42rem 0.85rem', fontSize: '0.76rem' }}>
                 Ir a firmar reporte
               </button>
             )}
@@ -359,90 +685,245 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
         )}
 
         {loadingDetail ? (
-          <div className="higea-card" style={{ padding: '2.5rem', textAlign: 'center', color: '#64748B' }}>
-            Cargando expediente clínico...
+          <div className="higea-card" style={{ padding: '2.8rem', textAlign: 'center', color: '#64748B' }}>
+            Cargando expediente clínico completo...
           </div>
         ) : !detail ? (
-          <div className="higea-card" style={{ padding: '2.5rem', textAlign: 'center', color: '#64748B' }}>
-            Selecciona un paciente de tu cartera para ver su expediente.
+          <div className="higea-card" style={{ padding: '2.8rem', textAlign: 'center', color: '#64748B' }}>
+            Selecciona un paciente de tu cartera para abrir su expediente médico electrónico.
           </div>
         ) : (
           <>
-            {/* Encabezado clínico del paciente */}
-            <div className="higea-card higea-card-swap" style={{ padding: '1.5rem' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '1rem', alignItems: 'flex-start' }}>
-                <div>
-                  <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#0D9488', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
-                    {detail.medical_record_number} · Tipo de sangre {detail.blood_type || 'N/D'}
-                  </span>
-                  <h2 style={{ margin: '0.2rem 0 0.35rem', fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: '1.5rem', color: '#0F172A' }}>
-                    {detail.user?.full_name}
-                  </h2>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.9rem', fontSize: '0.82rem', color: '#475569' }}>
-                    <span>Cédula: <strong>{detail.user?.cedula || '—'}</strong></span>
-                    {detail.user?.phone && (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                        <Phone size={13} color="#0D9488" />
-                        {detail.user.phone}
+            {/* 1. CABECERA INTEGRAL DEL EXPEDIENTE MÉDICO */}
+            <section
+              className="higea-card higea-card-swap"
+              style={{ position: 'relative', overflow: 'hidden', padding: '1.45rem 1.55rem' }}
+            >
+              <div
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: '4px',
+                  background: 'linear-gradient(90deg, #0D9488 0%, #14B8A6 60%, #5EEAD4 100%)',
+                }}
+              />
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '1.1rem', alignItems: 'flex-start' }}>
+                <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start', minWidth: 0, flex: '1 1 340px' }}>
+                  <div
+                    style={{
+                      width: '54px',
+                      height: '54px',
+                      borderRadius: '15px',
+                      background: 'linear-gradient(135deg, #0D9488 0%, #14B8A6 100%)',
+                      color: '#FFFFFF',
+                      fontFamily: 'var(--font-display)',
+                      fontWeight: 600,
+                      fontSize: '1.1rem',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      boxShadow: '0 10px 22px -10px rgba(13, 148, 136, 0.55)',
+                    }}
+                  >
+                    {getInitials(detail.user?.full_name)}
+                  </div>
+
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+                      <span className="higea-tabular" style={{ fontSize: '0.73rem', fontWeight: 700, color: '#0D9488', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                        {detail.medical_record_number}
                       </span>
-                    )}
-                    {detail.emergency_contact && <span>Emergencia: {detail.emergency_contact}</span>}
+                      <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '0.16rem 0.58rem', borderRadius: '999px', backgroundColor: detailBadge.bg, color: detailBadge.color }}>
+                        {detailBadge.label}
+                      </span>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#475569', backgroundColor: '#F1F5F9', padding: '0.16rem 0.55rem', borderRadius: '999px' }}>
+                        Sangre: <strong style={{ color: '#0F172A' }}>{detail.blood_type || 'N/D'}</strong>
+                      </span>
+                    </div>
+
+                    <h2 style={{ margin: '0.28rem 0 0.35rem', fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: '1.48rem', color: '#0F172A', letterSpacing: '-0.02em' }}>
+                      {detail.user?.full_name}
+                    </h2>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem', fontSize: '0.8rem', color: '#475569' }}>
+                      <span className="higea-tabular">Cédula: <strong style={{ color: '#0F172A' }}>{detail.user?.cedula || '—'}</strong></span>
+                      {ageYears != null && <span>Edad: <strong style={{ color: '#0F172A' }}>{ageYears} años</strong></span>}
+                      <span>Sexo: <strong style={{ color: '#0F172A' }}>{GENDER_LABELS[detail.gender] || 'N/D'}</strong></span>
+                      {detail.user?.phone && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem' }}>
+                          <Phone size={12} color="#0D9488" /> {detail.user.phone}
+                        </span>
+                      )}
+                      {detail.user?.email && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem' }}>
+                          <Mail size={12} color="#0D9488" /> {detail.user.email}
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginTop: '0.6rem' }}>
+                      <span style={{ fontSize: '0.71rem', fontWeight: 600, color: '#64748B', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                        <Building2 size={12} color="#0D9488" /> {isDentist ? 'Área:' : 'Áreas:'}
+                      </span>
+                      {Array.isArray(detail.assigned_areas) &&
+                      detail.assigned_areas.filter((a) => !isDentist || isDentalAreaName(a)).length > 0 ? (
+                        detail.assigned_areas
+                          .filter((a) => !isDentist || isDentalAreaName(a))
+                          .map((area) => (
+                          <span key={area} style={{ fontSize: '0.7rem', fontWeight: 600, padding: '0.18rem 0.56rem', borderRadius: '999px', backgroundColor: 'rgba(13, 148, 136, 0.11)', border: '1px solid rgba(13, 148, 136, 0.24)', color: '#0F766E' }}>
+                            {area}
+                          </span>
+                        ))
+                      ) : (
+                        <span style={{ fontSize: '0.71rem', color: '#94A3B8' }}>
+                          {isDentist ? 'Ortodoncia / Odontología' : 'Sin área asignada'}
+                        </span>
+                      )}
+                      {detail.insurance_info && (
+                        <span style={{ fontSize: '0.71rem', color: '#475569', marginLeft: '0.3rem' }}>
+                          · Seguro: <strong>{detail.insurance_info}</strong>
+                        </span>
+                      )}
+                      {detail.emergency_contact && (
+                        <span style={{ fontSize: '0.71rem', color: '#475569' }}>
+                          · Emergencia: <strong>{detail.emergency_contact}</strong>
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                {/* Botones de acciones clínicas */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                {/* Barra de acciones clínicas en colores de marca */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveAction(activeAction === 'edit' ? null : 'edit')}
+                    className="btn-ghost-light"
+                    style={{ padding: '0.48rem 0.8rem', fontSize: '0.77rem' }}
+                  >
+                    <Edit3 size={13} /> Editar ficha
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiBusyId === 'ai-ehr'}
+                    onClick={handleRunClinicalAiSummary}
+                    className="btn-primary"
+                    style={{ padding: '0.48rem 0.88rem', fontSize: '0.77rem' }}
+                  >
+                    <Stethoscope size={14} />
+                    {aiBusyId === 'ai-ehr' ? 'Analizando...' : 'Resumen Clínico IA'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveAction(activeAction === 'medication' ? null : 'medication')}
+                    className="btn-ghost-light"
+                    style={{ padding: '0.48rem 0.8rem', fontSize: '0.77rem' }}
+                  >
+                    <Pill size={13} /> Recetar
+                  </button>
                   <button
                     type="button"
                     onClick={() => setActiveAction(activeAction === 'order' ? null : 'order')}
                     className="btn-ghost-light"
-                    style={{ padding: '0.52rem 0.88rem', fontSize: '0.8rem' }}
+                    style={{ padding: '0.48rem 0.8rem', fontSize: '0.77rem' }}
                   >
-                    <Plus size={14} /> Nueva orden
+                    <Plus size={13} /> Orden
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveAction(activeAction === 'study' ? null : 'study')}
                     className="btn-ghost-light"
-                    style={{ padding: '0.52rem 0.88rem', fontSize: '0.8rem' }}
+                    style={{ padding: '0.48rem 0.8rem', fontSize: '0.77rem' }}
                   >
-                    <ScanSearch size={14} /> Nuevo estudio
+                    <ScanSearch size={13} /> Estudio
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveAction(activeAction === 'medication' ? null : 'medication')}
-                    className="btn-primary"
-                    style={{ padding: '0.52rem 0.92rem', fontSize: '0.8rem' }}
-                  >
-                    <Pill size={14} /> Recetar
-                  </button>
+                  {onOpenPatientScanner3D && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPatientScanner3D(detail.id)}
+                      className="btn-ghost-light"
+                      style={{ padding: '0.48rem 0.8rem', fontSize: '0.77rem' }}
+                    >
+                      <ScanSearch size={13} /> Abrir en 3D
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Alertas clínicas destacadas */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginTop: '1.15rem' }}>
-                <div style={{ padding: '0.75rem 0.95rem', borderRadius: '13px', backgroundColor: 'rgba(239, 68, 68, 0.06)', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.73rem', fontWeight: 600, color: '#B91C1C', marginBottom: '0.2rem' }}>
-                    <ShieldAlert size={14} /> Alergias registradas
+              {/* Formularios inline de edición / acciones */}
+              {activeAction === 'edit' && (
+                <form onSubmit={handleSaveClinicalProfile} className="higea-card-swap" style={{ marginTop: '1.1rem', padding: '1.1rem', borderRadius: '14px', backgroundColor: '#F4FAF9', border: '1px solid rgba(13, 148, 136, 0.24)', display: 'grid', gap: '0.75rem' }}>
+                  <strong style={{ fontSize: '0.9rem', color: '#0F172A' }}>Actualizar datos clínicos del expediente</strong>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '0.65rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#475569', marginBottom: '0.2rem' }}>Estado clínico</label>
+                      <select className="higea-input" value={profileForm.clinical_status} onChange={(e) => setProfileForm({ ...profileForm, clinical_status: e.target.value })}>
+                        <option value="stable">Estable</option>
+                        <option value="observation">En observación</option>
+                        <option value="critical">Prioritario</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#475569', marginBottom: '0.2rem' }}>Tipo de sangre</label>
+                      <select className="higea-input" value={profileForm.blood_type} onChange={(e) => setProfileForm({ ...profileForm, blood_type: e.target.value })}>
+                        <option value="">No registrado</option>
+                        {BLOOD_TYPES.map((bt) => <option key={bt} value={bt}>{bt}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#475569', marginBottom: '0.2rem' }}>Sexo</label>
+                      <select className="higea-input" value={profileForm.gender} onChange={(e) => setProfileForm({ ...profileForm, gender: e.target.value })}>
+                        <option value="M">Masculino</option>
+                        <option value="F">Femenino</option>
+                        <option value="other">Otro</option>
+                        <option value="unspecified">No especificado</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#475569', marginBottom: '0.2rem' }}>Fecha de nacimiento</label>
+                      <input type="date" className="higea-input" value={profileForm.date_of_birth} onChange={(e) => setProfileForm({ ...profileForm, date_of_birth: e.target.value })} />
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.84rem', color: '#0F172A' }}>{detail.allergies || 'Sin alergias conocidas'}</div>
-                </div>
-
-                <div style={{ padding: '0.75rem 0.95rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)' }}>
-                  <div style={{ fontSize: '0.73rem', fontWeight: 600, color: '#0D9488', marginBottom: '0.2rem' }}>
-                    Antecedentes crónicos
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#B91C1C', marginBottom: '0.2rem' }}>Alergias registradas</label>
+                      <input className="higea-input" value={profileForm.allergies} onChange={(e) => setProfileForm({ ...profileForm, allergies: e.target.value })} placeholder="Ej. Penicilina (rash), Sulfas, o Ninguna conocida" />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#475569', marginBottom: '0.2rem' }}>Antecedentes / Condiciones crónicas</label>
+                      <input className="higea-input" value={profileForm.chronic_conditions} onChange={(e) => setProfileForm({ ...profileForm, chronic_conditions: e.target.value })} placeholder="Ej. Diabetes Tipo 2, Hipertensión..." />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#475569', marginBottom: '0.2rem' }}>Seguro médico</label>
+                      <input className="higea-input" value={profileForm.insurance_info} onChange={(e) => setProfileForm({ ...profileForm, insurance_info: e.target.value })} placeholder="Ej. CCSS / INS / Privado" />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#475569', marginBottom: '0.2rem' }}>Contacto de emergencia</label>
+                      <input className="higea-input" value={profileForm.emergency_contact} onChange={(e) => setProfileForm({ ...profileForm, emergency_contact: e.target.value })} placeholder="Nombre (Parentesco) +506..." />
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.84rem', color: '#0F172A' }}>{detail.chronic_conditions || 'Ninguno registrado'}</div>
-                </div>
-              </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                    <button type="button" className="btn-ghost-light" onClick={() => setActiveAction(null)} style={{ padding: '0.48rem 0.9rem', fontSize: '0.79rem' }}>Cancelar</button>
+                    <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.48rem 1rem', fontSize: '0.79rem' }}>
+                      {submitting ? 'Guardando...' : 'Guardar expediente'}
+                    </button>
+                  </div>
+                </form>
+              )}
 
-              {/* Formularios inline según acción seleccionada */}
               {activeAction === 'order' && (
-                <form onSubmit={handleCreateOrder} className="higea-card-swap" style={{ marginTop: '1.15rem', padding: '1rem', borderRadius: '15px', backgroundColor: '#F8FAFC', border: '1px solid rgba(13, 148, 136, 0.22)', display: 'grid', gap: '0.75rem' }}>
-                  <strong style={{ fontSize: '0.88rem', color: '#0F172A' }}>Crear nueva orden clínica</strong>
+                <form onSubmit={handleCreateOrder} className="higea-card-swap" style={{ marginTop: '1.1rem', padding: '1rem', borderRadius: '14px', backgroundColor: '#F4FAF9', border: '1px solid rgba(13, 148, 136, 0.24)', display: 'grid', gap: '0.7rem' }}>
+                  <strong style={{ fontSize: '0.88rem', color: '#0F172A' }}>
+                    {isDentist ? 'Crear nueva orden odontológica' : 'Crear nueva orden clínica'}
+                  </strong>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.65rem' }}>
                     <select className="higea-input" value={orderForm.order_type} onChange={(e) => setOrderForm({ ...orderForm, order_type: e.target.value })}>
-                      {Object.entries(ORDER_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      {Object.entries(activeOrderTypes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>
                     <select className="higea-input" value={orderForm.priority} onChange={(e) => setOrderForm({ ...orderForm, priority: e.target.value })}>
                       <option value="low">Prioridad baja</option>
@@ -451,10 +932,20 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
                       <option value="urgent">Urgente</option>
                     </select>
                   </div>
-                  <input className="higea-input" placeholder="Título de la orden (ej. Hemograma completo y perfil renal)" value={orderForm.title} onChange={(e) => setOrderForm({ ...orderForm, title: e.target.value })} required />
+                  <input
+                    className="higea-input"
+                    placeholder={
+                      isDentist
+                        ? 'Título de la orden (ej. Radiografía panorámica y cefalometría lateral)'
+                        : 'Título de la orden (ej. Hemograma completo y perfil renal)'
+                    }
+                    value={orderForm.title}
+                    onChange={(e) => setOrderForm({ ...orderForm, title: e.target.value })}
+                    required
+                  />
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-                    <button type="button" className="btn-ghost-light" onClick={() => setActiveAction(null)} style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem' }}>Cancelar</button>
-                    <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.5rem 1rem', fontSize: '0.8rem' }}>
+                    <button type="button" className="btn-ghost-light" onClick={() => setActiveAction(null)} style={{ padding: '0.48rem 0.9rem', fontSize: '0.79rem' }}>Cancelar</button>
+                    <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.48rem 1rem', fontSize: '0.79rem' }}>
                       {submitting ? 'Guardando...' : 'Guardar orden'}
                     </button>
                   </div>
@@ -462,17 +953,29 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
               )}
 
               {activeAction === 'study' && (
-                <form onSubmit={handleCreateStudy} className="higea-card-swap" style={{ marginTop: '1.15rem', padding: '1rem', borderRadius: '15px', backgroundColor: '#F8FAFC', border: '1px solid rgba(13, 148, 136, 0.22)', display: 'grid', gap: '0.75rem' }}>
-                  <strong style={{ fontSize: '0.88rem', color: '#0F172A' }}>Registrar estudio diagnóstico</strong>
+                <form onSubmit={handleCreateStudy} className="higea-card-swap" style={{ marginTop: '1.1rem', padding: '1rem', borderRadius: '14px', backgroundColor: '#F4FAF9', border: '1px solid rgba(13, 148, 136, 0.24)', display: 'grid', gap: '0.7rem' }}>
+                  <strong style={{ fontSize: '0.88rem', color: '#0F172A' }}>
+                    {isDentist ? 'Registrar estudio odontológico' : 'Registrar estudio diagnóstico'}
+                  </strong>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem' }}>
                     <select className="higea-input" value={studyForm.modality} onChange={(e) => setStudyForm({ ...studyForm, modality: e.target.value })}>
-                      {Object.entries(MODALITY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      {Object.entries(activeModalities).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>
-                    <input className="higea-input" placeholder="Nombre del estudio (ej. Radiografía de tórax PA)" value={studyForm.title} onChange={(e) => setStudyForm({ ...studyForm, title: e.target.value })} required />
+                    <input
+                      className="higea-input"
+                      placeholder={
+                        isDentist
+                          ? 'Nombre del estudio (ej. Radiografía panorámica / Cefalometría lateral)'
+                          : 'Nombre del estudio (ej. Radiografía de tórax PA)'
+                      }
+                      value={studyForm.title}
+                      onChange={(e) => setStudyForm({ ...studyForm, title: e.target.value })}
+                      required
+                    />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-                    <button type="button" className="btn-ghost-light" onClick={() => setActiveAction(null)} style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem' }}>Cancelar</button>
-                    <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.5rem 1rem', fontSize: '0.8rem' }}>
+                    <button type="button" className="btn-ghost-light" onClick={() => setActiveAction(null)} style={{ padding: '0.48rem 0.9rem', fontSize: '0.79rem' }}>Cancelar</button>
+                    <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.48rem 1rem', fontSize: '0.79rem' }}>
                       {submitting ? 'Registrando...' : 'Registrar estudio'}
                     </button>
                   </div>
@@ -480,188 +983,485 @@ export default function DoctorPatientsPanel({ patients = [], onDataChanged, onJu
               )}
 
               {activeAction === 'medication' && (
-                <form onSubmit={handleCreateMedication} className="higea-card-swap" style={{ marginTop: '1.15rem', padding: '1rem', borderRadius: '15px', backgroundColor: '#F8FAFC', border: '1px solid rgba(13, 148, 136, 0.22)', display: 'grid', gap: '0.75rem' }}>
+                <form onSubmit={handleCreateMedication} className="higea-card-swap" style={{ marginTop: '1.1rem', padding: '1rem', borderRadius: '14px', backgroundColor: '#F4FAF9', border: '1px solid rgba(13, 148, 136, 0.24)', display: 'grid', gap: '0.7rem' }}>
                   <strong style={{ fontSize: '0.88rem', color: '#0F172A' }}>Prescribir medicamento y horario</strong>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.65rem' }}>
-                    <input className="higea-input" placeholder="Medicamento (ej. Losartán)" value={medForm.name} onChange={(e) => setMedForm({ ...medForm, name: e.target.value })} required />
-                    <input className="higea-input" placeholder="Dosis (ej. 50 mg)" value={medForm.dosage} onChange={(e) => setMedForm({ ...medForm, dosage: e.target.value })} required />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.65rem' }}>
+                    <input className="higea-input" placeholder="Medicamento (ej. Azitromicina)" value={medForm.name} onChange={(e) => setMedForm({ ...medForm, name: e.target.value })} required />
+                    <input className="higea-input" placeholder="Dosis (ej. 500 mg)" value={medForm.dosage} onChange={(e) => setMedForm({ ...medForm, dosage: e.target.value })} required />
                     <select className="higea-input" value={medForm.time_of_day} onChange={(e) => setMedForm({ ...medForm, time_of_day: e.target.value })}>
                       {TIME_SLOTS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                     </select>
                     <input type="time" className="higea-input" value={medForm.scheduled_time} onChange={(e) => setMedForm({ ...medForm, scheduled_time: e.target.value })} />
                   </div>
-                  <input className="higea-input" placeholder="Indicaciones para el paciente (ej. Tomar con un vaso de agua después del desayuno)" value={medForm.instructions} onChange={(e) => setMedForm({ ...medForm, instructions: e.target.value })} />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem' }}>
+                    <input className="higea-input" placeholder="Indicaciones (ej. Tomar después del desayuno por 5 días)" value={medForm.instructions} onChange={(e) => setMedForm({ ...medForm, instructions: e.target.value })} />
+                    <input className="higea-input" placeholder="Advertencias alimentarias opcionales (ej. Evitar alcohol)" value={medForm.food_warnings} onChange={(e) => setMedForm({ ...medForm, food_warnings: e.target.value })} />
+                  </div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-                    <button type="button" className="btn-ghost-light" onClick={() => setActiveAction(null)} style={{ padding: '0.5rem 0.9rem', fontSize: '0.8rem' }}>Cancelar</button>
-                    <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.5rem 1rem', fontSize: '0.8rem' }}>
+                    <button type="button" className="btn-ghost-light" onClick={() => setActiveAction(null)} style={{ padding: '0.48rem 0.9rem', fontSize: '0.79rem' }}>Cancelar</button>
+                    <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: '0.48rem 1rem', fontSize: '0.79rem' }}>
                       {submitting ? 'Guardando...' : 'Prescribir receta'}
                     </button>
                   </div>
                 </form>
               )}
-            </div>
+            </section>
 
-            {/* Resultado del asistente IA en vivo si se ejecutó */}
-            {aiResult && (
-              <div
-                className="higea-card-swap"
-                style={{
-                  padding: '1.25rem',
-                  borderRadius: '20px',
-                  background: 'linear-gradient(145deg, #0F172A 0%, #10323a 100%)',
-                  color: '#F8FAFC',
-                  border: '1px solid rgba(94, 234, 212, 0.25)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#5EEAD4', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.55rem' }}>
-                  <Sparkles size={15} />
-                  <span>{aiResult.title}</span>
-                </div>
-                <p style={{ margin: 0, fontSize: '0.88rem', color: 'rgba(248, 250, 252, 0.88)', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
-                  {aiResult.body}
-                </p>
-                {Array.isArray(aiResult.alerts) && aiResult.alerts.length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.85rem' }}>
-                    {aiResult.alerts.map((al, i) => (
-                      <div key={i} style={{ padding: '0.65rem 0.85rem', borderRadius: '12px', backgroundColor: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', fontSize: '0.82rem', color: '#FDE68A' }}>
-                        <strong>{al.pair || al.severity || 'Alerta preventiva'}:</strong> {al.message || al.detail || JSON.stringify(al)}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Estudios y Medicamentos en dos columnas */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.15rem' }}>
-              {/* Estudios diagnósticos */}
-              <div className="higea-card" style={{ padding: '1.25rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.9rem' }}>
-                  <FileText size={17} color="#0D9488" />
-                  <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 600, color: '#0F172A' }}>
-                    Estudios Diagnósticos ({detail.diagnosticStudies?.length || 0})
-                  </h3>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                  {(detail.diagnosticStudies || []).length === 0 ? (
-                    <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748B' }}>Sin estudios registrados.</p>
-                  ) : (
-                    detail.diagnosticStudies.map((st) => (
-                      <div key={st.id} style={{ padding: '0.85rem', borderRadius: '14px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.07)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
-                          <strong style={{ fontSize: '0.86rem', color: '#0F172A' }}>{st.title}</strong>
-                          <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#0D9488', backgroundColor: 'rgba(13,148,136,0.1)', padding: '0.16rem 0.5rem', borderRadius: '999px' }}>
-                            {MODALITY_LABELS[st.modality] || st.modality}
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.55rem', gap: '0.5rem' }}>
-                          <span style={{ fontSize: '0.74rem', color: '#64748B' }}>
-                            Reportes: {st.reports?.length || 0}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={aiBusyId === `study-${st.id}`}
-                            onClick={() => handleRunRadiologyAi(st)}
-                            style={{
-                              border: '1px solid rgba(13, 148, 136, 0.28)',
-                              backgroundColor: '#FFFFFF',
-                              color: '#0D9488',
-                              borderRadius: '999px',
-                              padding: '0.32rem 0.7rem',
-                              fontSize: '0.74rem',
-                              fontWeight: 600,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.35rem',
-                            }}
-                          >
-                            <Sparkles size={12} />
-                            {aiBusyId === `study-${st.id}` ? 'Analizando...' : 'Pre-informe IA'}
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* Medicamentos activos */}
-              <div className="higea-card" style={{ padding: '1.25rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.9rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Pill size={17} color="#0D9488" />
-                    <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 600, color: '#0F172A' }}>
-                      Medicamentos ({detail.medications?.length || 0})
-                    </h3>
-                  </div>
+            {/* 2. PESTAÑAS INTERNAS DEL EXPEDIENTE */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+              {[
+                { id: 'summary', label: 'Resumen Clínico', icon: Activity },
+                { id: 'studies', label: `Estudios y Reportes (${(detail.diagnosticStudies?.length || 0) + (detail.diagnosticReports?.length || 0)})`, icon: FileText },
+                { id: 'medications', label: `Medicación (${detail.medications?.length || 0})`, icon: Pill },
+                { id: 'history', label: `Órdenes y Citas (${(detail.clinicalOrders?.length || 0) + (detail.appointments?.length || 0)})`, icon: Calendar },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = ehrTab === tab.id;
+                return (
                   <button
+                    key={tab.id}
                     type="button"
-                    disabled={aiBusyId === 'interactions'}
-                    onClick={handleCheckInteractions}
-                    style={{
-                      border: '1px solid rgba(245, 158, 11, 0.4)',
-                      backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                      color: '#B45309',
-                      borderRadius: '999px',
-                      padding: '0.28rem 0.68rem',
-                      fontSize: '0.72rem',
-                      fontWeight: 600,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.3rem',
-                    }}
+                    onClick={() => setEhrTab(tab.id)}
+                    className={active ? 'btn-primary' : 'btn-ghost-light'}
+                    style={{ padding: '0.46rem 0.92rem', fontSize: '0.79rem', borderRadius: '11px' }}
                   >
-                    <AlertTriangle size={12} />
-                    {aiBusyId === 'interactions' ? 'Verificando...' : 'Alertas IA'}
+                    <Icon size={14} />
+                    <span>{tab.label}</span>
                   </button>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                  {(detail.medications || []).length === 0 ? (
-                    <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748B' }}>Sin recetas activas.</p>
-                  ) : (
-                    detail.medications.map((m) => (
-                      <div key={m.id} style={{ padding: '0.85rem', borderRadius: '14px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.07)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
-                          <strong style={{ fontSize: '0.86rem', color: '#0F172A' }}>{m.name}</strong>
-                          <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#0D9488' }}>{m.dosage}</span>
-                        </div>
-                        {m.instructions && (
-                          <p style={{ margin: '0.3rem 0 0', fontSize: '0.77rem', color: '#475569', lineHeight: 1.45 }}>
-                            {m.instructions}
-                          </p>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
+                );
+              })}
             </div>
 
-            {/* Órdenes clínicas recientes */}
-            {(detail.clinicalOrders || []).length > 0 && (
-              <div className="higea-card" style={{ padding: '1.25rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.8rem' }}>
-                  <ClipboardList size={17} color="#0D9488" />
-                  <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, color: '#0F172A' }}>
-                    Órdenes Clínicas ({detail.clinicalOrders.length})
-                  </h3>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem' }}>
-                  {detail.clinicalOrders.map((ord) => (
-                    <div key={ord.id} style={{ padding: '0.75rem 0.9rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.07)' }}>
-                      <div style={{ fontSize: '0.84rem', fontWeight: 600, color: '#0F172A' }}>{ord.title}</div>
-                      <div style={{ fontSize: '0.74rem', color: '#64748B', marginTop: '0.2rem' }}>
-                        {ORDER_TYPES[ord.order_type] || ord.order_type} · Prioridad: {ord.priority}
+            {/* 3. CONTENIDO DE PESTAÑA ACTIVA */}
+            <div key={ehrTab} className="higea-view-enter" style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+              {/* PESTAÑA 1: RESUMEN CLÍNICO + ALERTAS + DENTAL 3D + IA + TIMELINE */}
+              {ehrTab === 'summary' && (
+                <>
+                  {/* Tarjetas clave de antecedentes */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0.9rem' }}>
+                    <div
+                      className="higea-card"
+                      style={{
+                        padding: '1.1rem',
+                        borderColor: hasAllergyAlert ? 'rgba(239, 68, 68, 0.3)' : 'rgba(13, 148, 136, 0.16)',
+                        backgroundColor: hasAllergyAlert ? 'rgba(239, 68, 68, 0.03)' : '#FFFFFF',
+                      }}
+                    >
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: hasAllergyAlert ? '#B91C1C' : '#0D9488' }}>
+                        <ShieldAlert size={14} /> Alergias Registradas
+                      </div>
+                      <div style={{ fontSize: '0.88rem', fontWeight: hasAllergyAlert ? 700 : 500, color: hasAllergyAlert ? '#991B1B' : '#334155', marginTop: '0.3rem', lineHeight: 1.45 }}>
+                        {detail.allergies || 'Sin alergias conocidas'}
                       </div>
                     </div>
-                  ))}
+
+                    <div className="higea-card" style={{ padding: '1.1rem' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: hasChronicAlert ? '#B45309' : '#0D9488' }}>
+                        <HeartPulse size={14} /> Condiciones Crónicas
+                      </div>
+                      <div style={{ fontSize: '0.88rem', fontWeight: hasChronicAlert ? 600 : 500, color: '#0F172A', marginTop: '0.3rem', lineHeight: 1.45 }}>
+                        {detail.chronic_conditions || 'Ninguna registrada'}
+                      </div>
+                    </div>
+
+                    <div className="higea-card" style={{ padding: '1.1rem' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
+                        <ScanSearch size={14} /> Expediente Dental 3D
+                      </div>
+                      {dentalStats ? (
+                        <div style={{ marginTop: '0.28rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                          <div className="higea-tabular" style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0F172A' }}>
+                            Salud Bucal: <span style={{ color: '#0D9488' }}>{dentalStats.score}/100</span>
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: '#475569' }}>
+                            {dentalStats.cariesCount} caries · {dentalStats.missingCount} ausencias · {dentalStats.crookedCount} maloclusiones
+                          </div>
+                          {dentalStats.planTotal && (
+                            <div className="higea-tabular" style={{ fontSize: '0.75rem', fontWeight: 600, color: '#0F766E' }}>
+                              Plan guardado: ₡{Number(dentalStats.planTotal).toLocaleString('es-CR')}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: '0.82rem', color: '#64748B', marginTop: '0.3rem' }}>
+                          Sin escaneo dental 3D guardado todavía.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Resultado del Asistente Especialista IA (Blanco limpio con acento teal) */}
+                  {aiResult && (
+                    <div
+                      className="higea-card higea-card-swap"
+                      style={{ position: 'relative', overflow: 'hidden', padding: '1.3rem', borderColor: 'rgba(13, 148, 136, 0.28)' }}
+                    >
+                      <div aria-hidden="true" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3.5px', background: 'linear-gradient(90deg, #0D9488 0%, #14B8A6 100%)' }} />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: '#0D9488', fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.5rem' }}>
+                        <Sparkles size={15} />
+                        <span>{aiResult.title}</span>
+                      </div>
+                      <p style={{ margin: 0, fontSize: '0.86rem', color: '#1E293B', lineHeight: 1.62, whiteSpace: 'pre-line' }}>
+                        {aiResult.body}
+                      </p>
+
+                      {(aiResult.allergyAdvice || aiResult.chronicAdvice || aiResult.medAdvice) && (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.65rem', marginTop: '0.85rem' }}>
+                          {aiResult.allergyAdvice && (
+                            <div style={{ padding: '0.75rem', borderRadius: '12px', backgroundColor: '#FEF2F2', border: '1px solid rgba(239, 68, 68, 0.22)', fontSize: '0.78rem', color: '#991B1B' }}>
+                              <strong style={{ display: 'block', marginBottom: '0.18rem' }}>Alergias</strong>
+                              {aiResult.allergyAdvice}
+                            </div>
+                          )}
+                          {aiResult.chronicAdvice && (
+                            <div style={{ padding: '0.75rem', borderRadius: '12px', backgroundColor: '#FFFBEB', border: '1px solid rgba(245, 158, 11, 0.25)', fontSize: '0.78rem', color: '#92400E' }}>
+                              <strong style={{ display: 'block', marginBottom: '0.18rem' }}>Condiciones crónicas</strong>
+                              {aiResult.chronicAdvice}
+                            </div>
+                          )}
+                          {aiResult.medAdvice && (
+                            <div style={{ padding: '0.75rem', borderRadius: '12px', backgroundColor: '#F4FAF9', border: '1px solid rgba(13, 148, 136, 0.2)', fontSize: '0.78rem', color: '#0F766E' }}>
+                              <strong style={{ display: 'block', marginBottom: '0.18rem' }}>Medicación</strong>
+                              {aiResult.medAdvice}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {Array.isArray(aiResult.specialties) && aiResult.specialties.length > 0 && (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.55rem', marginTop: '0.8rem' }}>
+                          {aiResult.specialties.map((sp, idx) => (
+                            <div key={idx} style={{ padding: '0.7rem 0.82rem', borderRadius: '11px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)', fontSize: '0.78rem' }}>
+                              <strong style={{ color: '#0F766E' }}>{sp.specialty}</strong>
+                              <div style={{ color: '#334155', marginTop: '0.15rem', lineHeight: 1.45 }}>{sp.recommendation}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {Array.isArray(aiResult.alerts) && aiResult.alerts.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.8rem' }}>
+                          {aiResult.alerts.map((al, i) => (
+                            <div key={i} style={{ padding: '0.65rem 0.85rem', borderRadius: '11px', backgroundColor: '#FFFBEB', border: '1px solid rgba(245, 158, 11, 0.3)', fontSize: '0.8rem', color: '#92400E' }}>
+                              <strong>{al.pair || al.severity || 'Alerta preventiva'}:</strong> {al.message || al.detail || JSON.stringify(al)}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Línea de tiempo clínica unificada */}
+                  <div className="higea-card" style={{ padding: '1.25rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.9rem' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <Clock size={16} color="#0D9488" />
+                        <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, color: '#0F172A' }}>
+                          Línea de Tiempo Clínica Reciente
+                        </h3>
+                      </div>
+                      <span className="higea-tabular" style={{ fontSize: '0.73rem', color: '#64748B' }}>
+                        {timelineEvents.length} evento(s)
+                      </span>
+                    </div>
+
+                    {timelineEvents.length === 0 ? (
+                      <p style={{ margin: 0, fontSize: '0.83rem', color: '#64748B' }}>
+                        Sin eventos clínicos registrados todavía en este expediente.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', borderLeft: '2px solid rgba(13, 148, 136, 0.2)', paddingLeft: '1rem', marginLeft: '0.35rem' }}>
+                        {timelineEvents.map((ev) => (
+                          <div key={ev.id} style={{ position: 'relative' }}>
+                            <span
+                              style={{
+                                position: 'absolute',
+                                left: '-1.38rem',
+                                top: '0.35rem',
+                                width: '9px',
+                                height: '9px',
+                                borderRadius: '999px',
+                                backgroundColor: ev.tone,
+                                border: '2px solid #FFFFFF',
+                                boxShadow: '0 0 0 1px rgba(13, 148, 136, 0.25)',
+                              }}
+                            />
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'baseline' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '0.68rem', fontWeight: 700, color: ev.tone, backgroundColor: '#F4FAF9', padding: '0.12rem 0.5rem', borderRadius: '999px' }}>
+                                  {ev.kind}
+                                </span>
+                                <strong style={{ fontSize: '0.84rem', color: '#0F172A' }}>{ev.title}</strong>
+                              </div>
+                              <span className="higea-tabular" style={{ fontSize: '0.72rem', color: '#64748B' }}>
+                                {formatDateCR(ev.date, true)}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.12rem' }}>{ev.meta}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {/* PESTAÑA 2: ESTUDIOS Y REPORTES DIAGNÓSTICOS */}
+              {ehrTab === 'studies' && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1.1rem' }}>
+                  <div className="higea-card" style={{ padding: '1.25rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.9rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <ScanSearch size={17} color="#0D9488" />
+                        <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, color: '#0F172A' }}>
+                          Estudios Diagnósticos ({detail.diagnosticStudies?.length || 0})
+                        </h3>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                      {(detail.diagnosticStudies || []).length === 0 ? (
+                        <p style={{ margin: 0, fontSize: '0.83rem', color: '#64748B' }}>Sin estudios registrados.</p>
+                      ) : (
+                        detail.diagnosticStudies.map((st) => (
+                          <div key={st.id} style={{ padding: '0.9rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
+                              <strong style={{ fontSize: '0.86rem', color: '#0F172A' }}>{st.title}</strong>
+                              <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#0F766E', backgroundColor: 'rgba(13,148,136,0.12)', padding: '0.16rem 0.52rem', borderRadius: '999px' }}>
+                                {activeModalities[st.modality] || MODALITY_LABELS[st.modality] || st.modality}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.55rem', gap: '0.5rem' }}>
+                              <span style={{ fontSize: '0.73rem', color: '#64748B' }}>
+                                {formatDateCR(st.performed_at || st.created_at)} · {st.reports?.length || 0} reporte(s)
+                              </span>
+                              <button
+                                type="button"
+                                disabled={aiBusyId === `study-${st.id}`}
+                                onClick={() => handleRunRadiologyAi(st)}
+                                className="btn-ghost-light"
+                                style={{ padding: '0.3rem 0.68rem', fontSize: '0.73rem', borderRadius: '9px' }}
+                              >
+                                <Sparkles size={12} />
+                                {aiBusyId === `study-${st.id}` ? 'Analizando...' : 'Pre-informe IA'}
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="higea-card" style={{ padding: '1.25rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.9rem' }}>
+                      <ShieldCheck size={17} color="#0D9488" />
+                      <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, color: '#0F172A' }}>
+                        Reportes Clínicos ({detail.diagnosticReports?.length || 0})
+                      </h3>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                      {(detail.diagnosticReports || []).length === 0 ? (
+                        <p style={{ margin: 0, fontSize: '0.83rem', color: '#64748B' }}>Sin reportes generados todavía.</p>
+                      ) : (
+                        detail.diagnosticReports.map((rep) => {
+                          const approved = rep.status === 'approved';
+                          return (
+                            <div key={rep.id} style={{ padding: '0.9rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                                <strong style={{ fontSize: '0.84rem', color: '#0F172A' }}>Reporte #{rep.id}</strong>
+                                <span
+                                  style={{
+                                    fontSize: '0.69rem',
+                                    fontWeight: 700,
+                                    padding: '0.15rem 0.55rem',
+                                    borderRadius: '999px',
+                                    backgroundColor: approved ? 'rgba(13, 148, 136, 0.14)' : 'rgba(245, 158, 11, 0.16)',
+                                    color: approved ? '#0F766E' : '#B45309',
+                                  }}
+                                >
+                                  {approved ? 'Aprobado y firmado' : 'Pendiente de firma'}
+                                </span>
+                              </div>
+                              {rep.findings && (
+                                <p style={{ margin: '0.35rem 0 0', fontSize: '0.78rem', color: '#334155', lineHeight: 1.48 }}>
+                                  {rep.findings}
+                                </p>
+                              )}
+                              {rep.conclusion && (
+                                <p style={{ margin: '0.28rem 0 0', fontSize: '0.76rem', color: '#0F766E', fontWeight: 500 }}>
+                                  Conclusión: {rep.conclusion}
+                                </p>
+                              )}
+                              {!approved && onJumpToValidation && (
+                                <div style={{ marginTop: '0.55rem', display: 'flex', justifyContent: 'flex-end' }}>
+                                  <button type="button" onClick={onJumpToValidation} className="btn-primary" style={{ padding: '0.32rem 0.72rem', fontSize: '0.73rem', borderRadius: '9px' }}>
+                                    Ir a firmar
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+
+              {/* PESTAÑA 3: MEDICACIÓN ACTIVA Y HORARIOS */}
+              {ehrTab === 'medications' && (
+                <div className="higea-card" style={{ padding: '1.25rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.95rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <Pill size={17} color="#0D9488" />
+                      <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 600, color: '#0F172A' }}>
+                        Esquema Farmacológico ({detail.medications?.length || 0})
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={aiBusyId === 'interactions'}
+                      onClick={handleCheckInteractions}
+                      className="btn-ghost-light"
+                      style={{ padding: '0.4rem 0.82rem', fontSize: '0.76rem', borderRadius: '10px' }}
+                    >
+                      <AlertTriangle size={13} />
+                      {aiBusyId === 'interactions' ? 'Verificando...' : 'Verificar interacciones IA'}
+                    </button>
+                  </div>
+
+                  {(detail.medications || []).length === 0 ? (
+                    <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748B' }}>Sin recetas registradas en el expediente.</p>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.85rem' }}>
+                      {detail.medications.map((m) => (
+                        <div key={m.id} style={{ padding: '1rem', borderRadius: '14px', backgroundColor: '#F8FAFC', border: '1px solid rgba(13, 148, 136, 0.14)', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                            <strong style={{ fontSize: '0.92rem', color: '#0F172A' }}>{m.name}</strong>
+                            <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#0D9488', backgroundColor: 'rgba(13,148,136,0.1)', padding: '0.16rem 0.52rem', borderRadius: '8px' }}>
+                              {m.dosage}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.73rem', color: '#64748B' }}>
+                            Vía: <strong style={{ color: '#334155' }}>{m.route || 'oral'}</strong> · Inicio: {formatDateCR(m.start_date)}
+                          </div>
+                          {m.instructions && (
+                            <p style={{ margin: 0, fontSize: '0.79rem', color: '#334155', lineHeight: 1.48 }}>{m.instructions}</p>
+                          )}
+                          {m.food_warnings && (
+                            <div style={{ fontSize: '0.73rem', color: '#B45309', fontWeight: 600 }}>
+                              Precaución: {m.food_warnings}
+                            </div>
+                          )}
+                          {Array.isArray(m.schedules) && m.schedules.length > 0 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.2rem' }}>
+                              {m.schedules.map((sc) => (
+                                <span key={sc.id} className="higea-tabular" style={{ fontSize: '0.7rem', fontWeight: 600, padding: '0.18rem 0.55rem', borderRadius: '999px', backgroundColor: '#FFFFFF', border: '1px solid rgba(13, 148, 136, 0.25)', color: '#0F766E' }}>
+                                  <Clock size={10} style={{ marginRight: '0.25rem', verticalAlign: '-1px' }} />
+                                  {sc.scheduled_time?.slice(0, 5)} · {sc.dose_amount || '1 toma'}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* PESTAÑA 4: ÓRDENES CLÍNICAS E HISTORIAL DE CITAS */}
+              {ehrTab === 'history' && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1.1rem' }}>
+                  <div className="higea-card" style={{ padding: '1.25rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.85rem' }}>
+                      <ClipboardList size={17} color="#0D9488" />
+                      <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, color: '#0F172A' }}>
+                        Órdenes Clínicas ({detail.clinicalOrders?.length || 0})
+                      </h3>
+                    </div>
+                    {(detail.clinicalOrders || []).length === 0 ? (
+                      <p style={{ margin: 0, fontSize: '0.83rem', color: '#64748B' }}>Sin órdenes emitidas.</p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                        {detail.clinicalOrders.map((ord) => {
+                          const pr = PRIORITY_BADGE[ord.priority] || PRIORITY_BADGE.normal;
+                          return (
+                            <div key={ord.id} style={{ padding: '0.85rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                                <strong style={{ fontSize: '0.84rem', color: '#0F172A' }}>{ord.title}</strong>
+                                <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.14rem 0.5rem', borderRadius: '999px', backgroundColor: pr.bg, color: pr.color }}>
+                                  {pr.label}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '0.73rem', color: '#64748B', marginTop: '0.2rem' }}>
+                                {activeOrderTypes[ord.order_type] || ORDER_TYPES[ord.order_type] || ord.order_type} · {formatDateCR(ord.created_at || ord.createdAt)}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="higea-card" style={{ padding: '1.25rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.85rem' }}>
+                      <Calendar size={17} color="#0D9488" />
+                      <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, color: '#0F172A' }}>
+                        Historial de Consultas ({detail.appointments?.length || 0})
+                      </h3>
+                    </div>
+                    {(detail.appointments || []).length === 0 ? (
+                      <p style={{ margin: 0, fontSize: '0.83rem', color: '#64748B' }}>Sin citas registradas.</p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                        {[...detail.appointments]
+                          .sort((a, b) => new Date(b.scheduled_at).getTime() - new Date(a.scheduled_at).getTime())
+                          .map((ap) => (
+                            <div key={ap.id} style={{ padding: '0.85rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                                <strong style={{ fontSize: '0.84rem', color: '#0F172A' }}>{ap.reason}</strong>
+                                <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#0F766E', backgroundColor: 'rgba(13,148,136,0.1)', padding: '0.14rem 0.5rem', borderRadius: '999px' }}>
+                                  {ap.status}
+                                </span>
+                              </div>
+                              <div className="higea-tabular" style={{ fontSize: '0.73rem', color: '#64748B', marginTop: '0.2rem' }}>
+                                {formatDateCR(ap.scheduled_at, true)} · {ap.modality === 'telehealth' ? 'Teleconsulta' : 'Presencial'}
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </>
         )}
       </div>
+
+      <AddRegisteredPatientModal
+        open={addModalOpen}
+        onClose={() => {
+          setAddModalOpen(false);
+          setEditingAreaPatient(null);
+        }}
+        doctorSpecialty={doctorSpecialty}
+        preselectedPatient={editingAreaPatient}
+        onAssigned={async (data, msg) => {
+          const newPatientId = data?.patient?.id;
+          setFeedback({
+            type: 'success',
+            text:
+              msg ||
+              `Paciente actualizado correctamente. Áreas activas: ${(data?.assigned_areas || []).join(', ')}.`,
+          });
+          await onDataChanged?.();
+          if (newPatientId) {
+            setSelectedId(newPatientId);
+            await loadDetail(newPatientId);
+          }
+        }}
+      />
     </div>
   );
 }
