@@ -28,7 +28,8 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const DEMO_ACCOUNTS = [
   { label: 'Paciente (Cédula)', name: 'Carlos Morales', identifier: '1-1425-0892', role: 'patient' },
-  { label: 'Médico Especialista', name: 'Dra. Elena Ramos', identifier: 'elena.ramos@higea.cr', role: 'doctor' },
+  { label: 'Ortodoncia', name: 'Dra. Elena Ramos', identifier: 'elena.ramos@higea.cr', role: 'doctor' },
+  { label: 'Imágenes Médicas', name: 'Dr. Roberto Méndez', identifier: 'roberto.mendez@higea.cr', role: 'doctor' },
   { label: 'Administrador', name: 'Alex Fabián Cubero', identifier: 'admin@higea.cr', role: 'admin' },
   { label: 'Auditor Ley 8968', name: 'Lic. Mariana Solís', identifier: 'auditor@higea.cr', role: 'auditor' },
 ];

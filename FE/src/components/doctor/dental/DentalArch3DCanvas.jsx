@@ -800,8 +800,9 @@ function buildPalateAndOralCavity(upperArch, gumBumpTex) {
  */
 export default function DentalArch3DCanvas({
   teeth = [],
-  selectedFdi = 11,
+  selectedFdi = null,
   onSelectFdi,
+  allowClearSelection = false,
   viewPreset = 'front',
   openBite = false,
   renderMode = 'realistic',
@@ -816,6 +817,7 @@ export default function DentalArch3DCanvas({
   const renderModeRef = useRef(renderMode);
   const scanningRef = useRef(scanning);
   const onSelectRef = useRef(onSelectFdi);
+  const allowClearRef = useRef(allowClearSelection);
   const targetRotRef = useRef({ ...VIEW_PRESETS.front });
 
   useEffect(() => {
@@ -1110,6 +1112,8 @@ export default function DentalArch3DCanvas({
         });
         if (hits.length > 0 && typeof onSelectRef.current === 'function') {
           onSelectRef.current(hits[0].object.userData.fdi);
+        } else if (allowClearRef.current && typeof onSelectRef.current === 'function') {
+          onSelectRef.current(null);
         }
       }
       drag.down = false;

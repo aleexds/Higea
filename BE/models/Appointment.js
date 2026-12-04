@@ -8,6 +8,7 @@ module.exports = (sequelize, DataTypes) => {
       tenant_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
       patient_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
       doctor_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+      medical_area: { type: DataTypes.STRING(100), allowNull: true },
       scheduled_at: { type: DataTypes.DATE, allowNull: false },
       duration_minutes: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 30 },
       modality: {
@@ -22,6 +23,11 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.ENUM('scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'),
         allowNull: false,
         defaultValue: 'scheduled',
+      },
+      attendance_status: {
+        type: DataTypes.ENUM('pending', 'present', 'absent'),
+        allowNull: false,
+        defaultValue: 'pending',
       },
       reminder_sent: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     },

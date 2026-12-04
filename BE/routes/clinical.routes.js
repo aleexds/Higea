@@ -62,6 +62,7 @@ router.post(
   clinicalController.createClinicalOrder
 );
 
+router.get('/studies', clinicalController.listDiagnosticStudies);
 router.post(
   '/studies',
   validateBody({
@@ -104,6 +105,7 @@ router.post(
     patient_id: { required: true, type: 'number' },
     scheduled_at: { required: true, type: 'string', date: true },
     modality: { required: false, type: 'string', enum: ['in_person', 'telehealth'] },
+    medical_area: { required: false, type: 'string', maxLength: 100 },
     reason: { required: true, type: 'string', minLength: 3, maxLength: 255 },
   }),
   clinicalController.createAppointment
@@ -112,7 +114,8 @@ router.patch(
   '/appointments/:id/status',
   validateIdParam('id'),
   validateBody({
-    status: { required: true, type: 'string', enum: ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'] },
+    status: { required: false, type: 'string', enum: ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'] },
+    attendance_status: { required: false, type: 'string', enum: ['pending', 'present', 'absent'] },
   }),
   clinicalController.updateAppointmentStatus
 );

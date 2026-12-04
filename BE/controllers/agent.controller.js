@@ -195,6 +195,22 @@ async function multidisciplinaryAdvisor(req, res, next) {
   }
 }
 
+async function imaging3DReconstruct(req, res, next) {
+  try {
+    const result = await agents.runImaging3DReconstruct({
+      user: req.user,
+      patientId: req.body.patient_id || null,
+      filename: req.body.filename || '',
+      extractedText: req.body.extracted_text || '',
+      modalityHint: req.body.modality_hint || '',
+      imageStats: req.body.image_stats || {},
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   radiologyPreAnalysis,
   medicationInteraction,
@@ -210,4 +226,5 @@ module.exports = {
   dentalVoiceSoap,
   dentalPdfExtractor,
   multidisciplinaryAdvisor,
+  imaging3DReconstruct,
 };

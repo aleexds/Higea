@@ -172,4 +172,17 @@ router.post(
   agentController.multidisciplinaryAdvisor
 );
 
+// === AGENTE DE RECONSTRUCCIÓN VOLUMÉTRICA 3D PARA IMÁGENES MÉDICAS ===
+router.post(
+  '/imaging-3d-reconstruct',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: false, type: 'number' },
+    filename: { required: false, type: 'string', maxLength: 260 },
+    extracted_text: { required: false, type: 'string', maxLength: 8000 },
+    modality_hint: { required: false, type: 'string', maxLength: 60 },
+  }),
+  agentController.imaging3DReconstruct
+);
+
 module.exports = router;

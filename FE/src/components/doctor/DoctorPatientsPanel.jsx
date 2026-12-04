@@ -136,6 +136,16 @@ const DENTAL_ORDER_TYPES = {
   consultation: 'Interconsulta Odontológica',
 };
 
+const IMAGING_MODALITY_LABELS = {
+  ultrasound: 'Ultrasonido (General / Obstétrico / Doppler)',
+  xray: 'Rayos X Digital',
+};
+
+const IMAGING_ORDER_TYPES = {
+  radiology: 'Estudio de Imágenes (US / RX)',
+  consultation: 'Interconsulta Especializada',
+};
+
 function isDentalAreaName(area) {
   return /ortodon|odont|periodon|endodon|maxilo|dental|rehabilitaci[oó]n oral/i.test(String(area || ''));
 }
@@ -149,8 +159,17 @@ export default function DoctorPatientsPanel({
   onOpenPatientScanner3D,
 }) {
   const isDentist = useMemo(() => /odontolog|ortodon|dent/i.test(doctorSpecialty || ''), [doctorSpecialty]);
-  const activeModalities = isDentist ? DENTAL_MODALITY_LABELS : MODALITY_LABELS;
-  const activeOrderTypes = isDentist ? DENTAL_ORDER_TYPES : ORDER_TYPES;
+  const isImaging = useMemo(() => /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(doctorSpecialty || ''), [doctorSpecialty]);
+  const activeModalities = isDentist
+    ? DENTAL_MODALITY_LABELS
+    : isImaging
+    ? IMAGING_MODALITY_LABELS
+    : MODALITY_LABELS;
+  const activeOrderTypes = isDentist
+    ? DENTAL_ORDER_TYPES
+    : isImaging
+    ? IMAGING_ORDER_TYPES
+    : ORDER_TYPES;
 
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState(patients[0]?.id || null);
@@ -177,7 +196,10 @@ export default function DoctorPatientsPanel({
     emergency_contact: '',
   });
   const [orderForm, setOrderForm] = useState({ order_type: 'radiology', title: '', priority: 'normal', description: '' });
-  const [studyForm, setStudyForm] = useState({ modality: isDentist ? 'xray' : 'ct', title: '' });
+  const [studyForm, setStudyForm] = useState({
+    modality: isDentist ? 'xray' : isImaging ? 'ultrasound' : 'ct',
+    title: '',
+  });
   const [medForm, setMedForm] = useState({
     name: '',
     dosage: '',
@@ -510,6 +532,25 @@ export default function DoctorPatientsPanel({
       setFeedback({ type: 'error', text: err?.message || 'No se pudo generar el resumen clínico con IA.' });
     } finally {
       setAiBusyId(null);
+    }
+  };
+
+  const handleMarkAttendance = async (apptId, attendanceStatus) => {
+    if (!detail) return;
+    setFeedback(null);
+    try {
+      await clinicalApi.updateAppointmentStatus(apptId, { attendance_status: attendanceStatus });
+      setFeedback({
+        type: 'success',
+        text:
+          attendanceStatus === 'present'
+            ? 'Asistencia registrada como Presente en el expediente.'
+            : 'Inasistencia registrada como Ausente en el expediente.',
+      });
+      await loadDetail(detail.id);
+      onDataChanged?.();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo actualizar la asistencia de la cita.' });
     }
   };
 
@@ -1064,27 +1105,74 @@ export default function DoctorPatientsPanel({
                       </div>
                     </div>
 
-                    <div className="higea-card" style={{ padding: '1.1rem' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
-                        <ScanSearch size={14} /> Expediente Dental 3D
+                    {isDentist ? (
+                      <div className="higea-card" style={{ padding: '1.1rem' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
+                          <ScanSearch size={14} /> Expediente Dental 3D
+                        </div>
+                        {dentalStats ? (
+                          <div style={{ marginTop: '0.28rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                            <div className="higea-tabular" style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0F172A' }}>
+                              Salud Bucal: <span style={{ color: '#0D9488' }}>{dentalStats.score}/100</span>
+                            </div>
+                            <div style={{ fontSize: '0.76rem', color: '#475569' }}>
+                              {dentalStats.cariesCount} caries · {dentalStats.missingCount} ausencias · {dentalStats.crookedCount} maloclusiones
+                            </div>
+                            {dentalStats.planTotal && (
+                              <div className="higea-tabular" style={{ fontSize: '0.75rem', fontWeight: 600, color: '#0F766E' }}>
+                                Plan guardado: ₡{Number(dentalStats.planTotal).toLocaleString('es-CR')}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: '0.82rem', color: '#64748B', marginTop: '0.3rem' }}>
+                            Sin escaneo dental 3D guardado todavía.
+                          </div>
+                        )}
                       </div>
-                      {dentalStats ? (
+                    ) : (
+                      <div className="higea-card" style={{ padding: '1.1rem' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
+                          <ScanSearch size={14} /> {isImaging ? 'Estudios de Imágenes' : 'Estudios Diagnósticos'}
+                        </div>
                         <div style={{ marginTop: '0.28rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
                           <div className="higea-tabular" style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0F172A' }}>
-                            Salud Bucal: <span style={{ color: '#0D9488' }}>{dentalStats.score}/100</span>
+                            {detail.diagnosticStudies?.length || 0} estudio(s) registrado(s)
                           </div>
                           <div style={{ fontSize: '0.76rem', color: '#475569' }}>
-                            {dentalStats.cariesCount} caries · {dentalStats.missingCount} ausencias · {dentalStats.crookedCount} maloclusiones
+                            {(detail.diagnosticStudies || []).filter((s) => s.modality === 'ultrasound').length} ultrasonido(s) ·{' '}
+                            {(detail.diagnosticStudies || []).filter((s) => s.modality === 'xray').length} rayos X digitales
                           </div>
-                          {dentalStats.planTotal && (
-                            <div className="higea-tabular" style={{ fontSize: '0.75rem', fontWeight: 600, color: '#0F766E' }}>
-                              Plan guardado: ₡{Number(dentalStats.planTotal).toLocaleString('es-CR')}
-                            </div>
-                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="higea-card" style={{ padding: '1.1rem' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
+                        <Calendar size={14} /> Citas y Asistencia ({isDentist ? 'Ortodoncia' : isImaging ? 'Imágenes Médicas' : 'Tu Área'})
+                      </div>
+                      {detail.appointment_summary ? (
+                        <div style={{ marginTop: '0.28rem', display: 'flex', flexDirection: 'column', gap: '0.22rem' }}>
+                          <div className="higea-tabular" style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0F172A' }}>
+                            {detail.appointment_summary.total} cita(s) ·{' '}
+                            <span style={{ color: '#0D9488' }}>
+                              {detail.appointment_summary.in_person_present} presente(s)
+                            </span>{' '}
+                            ·{' '}
+                            <span style={{ color: detail.appointment_summary.in_person_absent > 0 ? '#DC2626' : '#64748B' }}>
+                              {detail.appointment_summary.in_person_absent} ausente(s)
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: '#475569' }}>
+                            Presenciales: {detail.appointment_summary.in_person_total} · Pendientes: {detail.appointment_summary.pending_count}
+                            {detail.appointment_summary.attendance_rate_pct != null
+                              ? ` · Asistencia: ${detail.appointment_summary.attendance_rate_pct}%`
+                              : ''}
+                          </div>
                         </div>
                       ) : (
                         <div style={{ fontSize: '0.82rem', color: '#64748B', marginTop: '0.3rem' }}>
-                          Sin escaneo dental 3D guardado todavía.
+                          Sin citas registradas en tu área.
                         </div>
                       )}
                     </div>
@@ -1403,32 +1491,122 @@ export default function DoctorPatientsPanel({
                     )}
                   </div>
 
-                  <div className="higea-card" style={{ padding: '1.25rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.85rem' }}>
-                      <Calendar size={17} color="#0D9488" />
-                      <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, color: '#0F172A' }}>
-                        Historial de Consultas ({detail.appointments?.length || 0})
-                      </h3>
+                  <div className="higea-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <Calendar size={17} color="#0D9488" />
+                        <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, color: '#0F172A' }}>
+                          Registro de Citas y Asistencia ({detail.appointments?.length || 0})
+                        </h3>
+                      </div>
+                      <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#0F766E', backgroundColor: '#F4FAF9', border: '1px solid rgba(13, 148, 136, 0.2)', padding: '0.16rem 0.55rem', borderRadius: '999px' }}>
+                        Solo área {isDentist ? 'Ortodoncia / Odontología' : doctorSpecialty || 'asignada'}
+                      </span>
                     </div>
+
+                    {detail.appointment_summary && (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '0.5rem' }}>
+                        <div style={{ padding: '0.62rem 0.7rem', borderRadius: '11px', backgroundColor: '#F4FAF9', border: '1px solid rgba(13, 148, 136, 0.16)', textAlign: 'center' }}>
+                          <div className="higea-tabular" style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0F766E' }}>
+                            {detail.appointment_summary.in_person_present}
+                          </div>
+                          <div style={{ fontSize: '0.68rem', fontWeight: 600, color: '#0F766E' }}>Presenciales · Presente</div>
+                        </div>
+                        <div style={{ padding: '0.62rem 0.7rem', borderRadius: '11px', backgroundColor: detail.appointment_summary.in_person_absent > 0 ? 'rgba(239, 68, 68, 0.06)' : '#F8FAFC', border: detail.appointment_summary.in_person_absent > 0 ? '1px solid rgba(239, 68, 68, 0.22)' : '1px solid rgba(15, 23, 42, 0.08)', textAlign: 'center' }}>
+                          <div className="higea-tabular" style={{ fontSize: '1.1rem', fontWeight: 700, color: detail.appointment_summary.in_person_absent > 0 ? '#B91C1C' : '#334155' }}>
+                            {detail.appointment_summary.in_person_absent}
+                          </div>
+                          <div style={{ fontSize: '0.68rem', fontWeight: 600, color: detail.appointment_summary.in_person_absent > 0 ? '#B91C1C' : '#64748B' }}>Presenciales · Ausente</div>
+                        </div>
+                        <div style={{ padding: '0.62rem 0.7rem', borderRadius: '11px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)', textAlign: 'center' }}>
+                          <div className="higea-tabular" style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0F172A' }}>
+                            {detail.appointment_summary.pending_count}
+                          </div>
+                          <div style={{ fontSize: '0.68rem', fontWeight: 600, color: '#64748B' }}>Pendientes</div>
+                        </div>
+                        <div style={{ padding: '0.62rem 0.7rem', borderRadius: '11px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)', textAlign: 'center' }}>
+                          <div className="higea-tabular" style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0D9488' }}>
+                            {detail.appointment_summary.attendance_rate_pct != null ? `${detail.appointment_summary.attendance_rate_pct}%` : '—'}
+                          </div>
+                          <div style={{ fontSize: '0.68rem', fontWeight: 600, color: '#64748B' }}>Asistencia</div>
+                        </div>
+                      </div>
+                    )}
+
                     {(detail.appointments || []).length === 0 ? (
-                      <p style={{ margin: 0, fontSize: '0.83rem', color: '#64748B' }}>Sin citas registradas.</p>
+                      <p style={{ margin: 0, fontSize: '0.83rem', color: '#64748B' }}>Sin citas registradas en tu área.</p>
                     ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                         {[...detail.appointments]
                           .sort((a, b) => new Date(b.scheduled_at).getTime() - new Date(a.scheduled_at).getTime())
-                          .map((ap) => (
-                            <div key={ap.id} style={{ padding: '0.85rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)' }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                                <strong style={{ fontSize: '0.84rem', color: '#0F172A' }}>{ap.reason}</strong>
-                                <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#0F766E', backgroundColor: 'rgba(13,148,136,0.1)', padding: '0.14rem 0.5rem', borderRadius: '999px' }}>
-                                  {ap.status}
-                                </span>
+                          .map((ap) => {
+                            const att =
+                              ap.attendance_status === 'present' || ap.status === 'completed'
+                                ? { label: 'Presente', bg: 'rgba(13, 148, 136, 0.14)', color: '#0F766E' }
+                                : ap.attendance_status === 'absent' || ap.status === 'no_show'
+                                  ? { label: 'Ausente', bg: 'rgba(239, 68, 68, 0.12)', color: '#B91C1C' }
+                                  : ap.status === 'cancelled'
+                                    ? { label: 'Cancelada', bg: '#F1F5F9', color: '#64748B' }
+                                    : { label: 'Pendiente', bg: 'rgba(245, 158, 11, 0.14)', color: '#B45309' };
+
+                            return (
+                              <div key={ap.id} style={{ padding: '0.9rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                  <strong style={{ fontSize: '0.85rem', color: '#0F172A' }}>{ap.reason}</strong>
+                                  <span style={{ fontSize: '0.69rem', fontWeight: 700, padding: '0.16rem 0.56rem', borderRadius: '999px', backgroundColor: att.bg, color: att.color }}>
+                                    {att.label}
+                                  </span>
+                                </div>
+                                <div className="higea-tabular" style={{ fontSize: '0.74rem', color: '#475569', display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                  <span>{formatDateCR(ap.scheduled_at, true)}</span>
+                                  <span>·</span>
+                                  <strong>{ap.modality === 'telehealth' ? 'Teleconsulta' : 'Presencial'}</strong>
+                                  {ap.medical_area && (
+                                    <>
+                                      <span>·</span>
+                                      <span style={{ color: '#0F766E', fontWeight: 600 }}>{ap.medical_area}</span>
+                                    </>
+                                  )}
+                                  {ap.doctor?.full_name && (
+                                    <>
+                                      <span>·</span>
+                                      <span>{ap.doctor.full_name}</span>
+                                    </>
+                                  )}
+                                </div>
+                                {ap.status !== 'cancelled' && (
+                                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', paddingTop: '0.35rem', borderTop: '1px solid rgba(15, 23, 42, 0.06)' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMarkAttendance(ap.id, 'present')}
+                                      className={att.label === 'Presente' ? 'btn-primary' : 'btn-ghost-light'}
+                                      style={{ padding: '0.28rem 0.65rem', fontSize: '0.72rem', borderRadius: '8px' }}
+                                    >
+                                      <CheckCircle2 size={12} /> Marcar Presente
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMarkAttendance(ap.id, 'absent')}
+                                      style={{
+                                        border: att.label === 'Ausente' ? '1px solid #DC2626' : '1px solid rgba(239, 68, 68, 0.3)',
+                                        backgroundColor: att.label === 'Ausente' ? '#DC2626' : 'rgba(239, 68, 68, 0.07)',
+                                        color: att.label === 'Ausente' ? '#FFFFFF' : '#B91C1C',
+                                        borderRadius: '8px',
+                                        padding: '0.28rem 0.65rem',
+                                        fontSize: '0.72rem',
+                                        fontWeight: 600,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.3rem',
+                                      }}
+                                    >
+                                      <AlertTriangle size={12} /> Marcar Ausente
+                                    </button>
+                                  </div>
+                                )}
                               </div>
-                              <div className="higea-tabular" style={{ fontSize: '0.73rem', color: '#64748B', marginTop: '0.2rem' }}>
-                                {formatDateCR(ap.scheduled_at, true)} · {ap.modality === 'telehealth' ? 'Teleconsulta' : 'Presencial'}
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                       </div>
                     )}
                   </div>

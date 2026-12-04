@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   ScanSearch,
@@ -296,7 +296,7 @@ export default function DentalCommandCenter({
           {
             label: 'Pacientes activos',
             value: animPatients,
-            sub: 'Expedientes en MySQL',
+            sub: 'Expedientes abiertos',
             icon: Users,
             accent: '#0D9488',
             iconBg: 'linear-gradient(135deg, rgba(13, 148, 136, 0.16) 0%, rgba(20, 184, 166, 0.08) 100%)',

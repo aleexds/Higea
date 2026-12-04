@@ -459,13 +459,14 @@ export default function DoctorAppointmentsPanel({ appointments = [], patients = 
 
                 return (
                   <div key={appt.id} className="higea-card" style={{ padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.74rem', fontWeight: 600, color: '#0D9488' }}>
                         {isTele ? <Video size={14} /> : <Building2 size={14} />}
                         {isTele ? 'Teleconsulta' : 'Presencial'}
+                        {appt.medical_area ? ` · ${appt.medical_area}` : ''}
                       </span>
                       <span style={{ fontSize: '0.7rem', fontWeight: 600, padding: '0.2rem 0.58rem', borderRadius: '999px', backgroundColor: st.bg, color: st.color }}>
-                        {st.label}
+                        {appt.attendance_status === 'present' ? 'Presente' : appt.attendance_status === 'absent' ? 'Ausente' : st.label}
                       </span>
                     </div>
 
@@ -538,7 +539,27 @@ export default function DoctorAppointmentsPanel({ appointments = [], patients = 
                           )}
                           {isActive && (
                             <button type="button" onClick={() => handleStatus(appt.id, 'completed')} className="btn-primary" style={{ flex: 1, padding: '0.42rem 0.55rem', fontSize: '0.75rem', borderRadius: '10px' }}>
-                              <CheckCircle2 size={13} /> Completar
+                              <CheckCircle2 size={13} /> Presente
+                            </button>
+                          )}
+                          {isActive && (
+                            <button
+                              type="button"
+                              onClick={() => handleStatus(appt.id, 'no_show')}
+                              title="Marcar paciente como ausente"
+                              style={{
+                                border: '1px solid rgba(245, 158, 11, 0.38)',
+                                backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                                color: '#B45309',
+                                borderRadius: '10px',
+                                padding: '0.42rem 0.58rem',
+                                fontSize: '0.74rem',
+                                fontWeight: 600,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                              }}
+                            >
+                              Ausente
                             </button>
                           )}
                           {isActive && (
