@@ -71,7 +71,7 @@ export default function DentalSmileSimulatorPanel({
   const [simImplants, setSimImplants] = useState(true);
   const [viewPreset, setViewPreset] = useState('front');
   const [openBite, setOpenBite] = useState(true);
-  const [selectedFdi, setSelectedFdi] = useState(21);
+  const [selectedFdi, setSelectedFdi] = useState(null);
   const [aiPitch, setAiPitch] = useState('');
   const [loadingPitch, setLoadingPitch] = useState(false);
   const animRef = useRef(null);
@@ -634,7 +634,8 @@ export default function DentalSmileSimulatorPanel({
             <DentalArch3DCanvas
               teeth={simulatedTeeth}
               selectedFdi={selectedFdi}
-              onSelectTooth={setSelectedFdi}
+              onSelectFdi={(fdi) => setSelectedFdi((prev) => (fdi == null || prev === fdi ? null : fdi))}
+              allowClearSelection
               viewPreset={viewPreset}
               openBite={openBite}
               scanning={loadingRecord}
@@ -770,7 +771,7 @@ export default function DentalSmileSimulatorPanel({
                   <button
                     key={`${item.fdi}-${item.kind}-${idx}`}
                     type="button"
-                    onClick={() => setSelectedFdi(item.fdi)}
+                    onClick={() => setSelectedFdi((prev) => (prev === item.fdi ? null : item.fdi))}
                     style={{
                       textAlign: 'left',
                       padding: '0.65rem 0.78rem',

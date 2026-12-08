@@ -10,6 +10,10 @@ import {
   Calendar,
   Sparkles,
   AlertCircle,
+  Scan,
+  Waves,
+  Radio,
+  GitCompareArrows,
 } from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
 import DoctorValidationPanel from '../components/doctor/DoctorValidationPanel';
@@ -21,6 +25,11 @@ import Dental3DScannerPanel from '../components/doctor/dental/Dental3DScannerPan
 import DentalSmileSimulatorPanel from '../components/doctor/dental/DentalSmileSimulatorPanel';
 import DentalOdontogramPanel from '../components/doctor/dental/DentalOdontogramPanel';
 import DentalTreatmentPlanPanel from '../components/doctor/dental/DentalTreatmentPlanPanel';
+import ImagingCommandCenter from '../components/doctor/imaging/ImagingCommandCenter';
+import ImagingPacsViewerPanel from '../components/doctor/imaging/ImagingPacsViewerPanel';
+import UltrasoundWorkspacePanel from '../components/doctor/imaging/UltrasoundWorkspacePanel';
+import DigitalXrayPanel from '../components/doctor/imaging/DigitalXrayPanel';
+import ImagingLongitudinalComparePanel from '../components/doctor/imaging/ImagingLongitudinalComparePanel';
 import { clinicalApi } from '../services/clinicalApi';
 import { useAuth } from '../context/AuthContext';
 
@@ -101,6 +110,17 @@ const DENTAL_HEADERS = {
   appointments: { title: 'Agenda de Sillón', subtitle: 'Controla tus citas presenciales y teleconsultas odontológicas.' },
 };
 
+const IMAGING_HEADERS = {
+  overview: { title: 'Imágenes Médicas · Centro de Mando', subtitle: 'Control de salas de ultrasonido, rayos X digitales y reportes pendientes de firma.' },
+  pacs: { title: 'Visor PACS Diagnóstico', subtitle: 'Inspección de placas y ecografías con brillo, contraste, negativo, zoom y medición en mm.' },
+  ultrasound: { title: 'Ultrasonido (General y Doppler Vascular)', subtitle: 'Protocolos ecográficos estructurados de órganos abdominales e índices hemodinámicos Doppler.' },
+  xray: { title: 'Rayos X Digitales', subtitle: 'Adquisición digital, parámetros kVp/mAs, lectura sistemática y pre-informe radiológico.' },
+  longitudinal: { title: 'Comparador Longitudinal 3D', subtitle: 'Evolución de fracturas y lesiones lado a lado: fractura inicial, control en yeso y consolidación ósea con análisis IA.' },
+  validation: { title: 'Firma Médica de Informes', subtitle: 'Revisa y autoriza los informes de ultrasonido y rayos X antes de liberarlos al paciente.' },
+  patients: { title: 'Pacientes y Expediente de Imágenes', subtitle: 'Historial de estudios ecográficos, radiográficos, citas del área y antecedentes clave.' },
+  appointments: { title: 'Agenda de Salas de Imágenes', subtitle: 'Gestiona citas presenciales de ultrasonido y rayos X digitales.' },
+};
+
 const GENERAL_HEADERS = {
   validation: { title: 'Validación y Firma Médica', subtitle: 'Revisa los borradores diagnósticos y autoriza su entrega al Portal del Paciente.' },
   patients: { title: 'Pacientes y Expediente Clínico', subtitle: 'Gestiona órdenes, estudios diagnósticos, pre-informes IA y recetas.' },
@@ -158,11 +178,14 @@ function recomputeLocalMetrics(teeth = []) {
 
 export default function DoctorDashboardPage() {
   const { user } = useAuth();
-  const isDentist = useMemo(() => /odontolog|dent/i.test(user?.specialty || ''), [user?.specialty]);
+  const isDentist = useMemo(() => /odontolog|ortodon|dent/i.test(user?.specialty || ''), [user?.specialty]);
+  const isImaging = useMemo(() => /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(user?.specialty || ''), [user?.specialty]);
 
-  const [activeTab, setActiveTab] = useState(isDentist ? 'overview' : 'validation');
+  const [activeTab, setActiveTab] = useState(isDentist || isImaging ? 'overview' : 'validation');
   const [patients, setPatients] = useState([]);
   const [reports, setReports] = useState([]);
+  const [studies, setStudies] = useState([]);
+  const [selectedPacsStudy, setSelectedPacsStudy] = useState(null);
   const [appointments, setAppointments] = useState([]);
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -180,8 +203,8 @@ export default function DoctorDashboardPage() {
   const saveTimerRef = useRef(null);
 
   useEffect(() => {
-    setActiveTab(isDentist ? 'overview' : 'validation');
-  }, [isDentist]);
+    setActiveTab(isDentist || isImaging ? 'overview' : 'validation');
+  }, [isDentist, isImaging]);
 
   const selectedPatientObj = useMemo(
     () => patients.find((p) => Number(p.id) === Number(selectedPatientId)) || null,
@@ -194,24 +217,26 @@ export default function DoctorDashboardPage() {
     setErrorMsg('');
 
     try {
-      const [patientsRes, reportsRes, apptsRes, docsRes] = await Promise.all([
+      const [patientsRes, reportsRes, apptsRes, docsRes, studiesRes] = await Promise.all([
         clinicalApi.getPatients(),
         clinicalApi.getReports(),
         clinicalApi.getAppointments(),
         clinicalApi.getDocuments(),
+        isImaging ? clinicalApi.getStudies() : Promise.resolve({ data: [] }),
       ]);
       const pList = Array.isArray(patientsRes?.data) ? patientsRes.data : [];
       setPatients(pList);
       setReports(Array.isArray(reportsRes?.data) ? reportsRes.data : []);
       setAppointments(Array.isArray(apptsRes?.data) ? apptsRes.data : []);
       setDocuments(Array.isArray(docsRes?.data) ? docsRes.data : []);
+      setStudies(Array.isArray(studiesRes?.data) ? studiesRes.data : []);
     } catch (err) {
       setErrorMsg(err?.message || 'No se pudieron cargar los datos clínicos.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [isImaging]);
 
   useEffect(() => {
     loadAll(false);
@@ -424,15 +449,28 @@ export default function DoctorDashboardPage() {
         { id: 'appointments', label: 'Agenda Sillón', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
       ];
     }
+    if (isImaging) {
+      return [
+        { id: 'overview', label: 'Centro de Mando', icon: LayoutDashboard, section: 'Imágenes Médicas' },
+        { id: 'pacs', label: 'Visor PACS', icon: Scan, badge: studies.length, section: 'Estaciones Diagnósticas' },
+        { id: 'ultrasound', label: 'Ultrasonido', icon: Waves, section: 'Estaciones Diagnósticas' },
+        { id: 'xray', label: 'Rayos X Digitales', icon: Radio, section: 'Estaciones Diagnósticas' },
+        { id: 'longitudinal', label: 'Comparador Longitudinal', icon: GitCompareArrows, section: 'Estaciones Diagnósticas' },
+        { id: 'validation', label: 'Firma Médica', icon: FileCheck2, badge: pendingReportsCount, badgeTone: 'amber', section: 'Operación Clínica' },
+        { id: 'patients', label: 'Mis Pacientes', icon: Users, badge: patients.length, section: 'Operación Clínica' },
+        { id: 'appointments', label: 'Agenda Salas', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
+      ];
+    }
     return [
       { id: 'validation', label: 'Validación Médica', icon: FileCheck2, badge: pendingReportsCount, badgeTone: 'amber', section: 'Operación Clínica' },
       { id: 'patients', label: 'Mis Pacientes', icon: Users, badge: patients.length, section: 'Operación Clínica' },
       { id: 'appointments', label: 'Agenda de Citas', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
       { id: 'ai', label: 'Asistentes IA', icon: Sparkles, section: 'Apoyo Clínico' },
     ];
-  }, [isDentist, pendingReportsCount, patients.length, appointments]);
+  }, [isDentist, isImaging, pendingReportsCount, patients.length, appointments, studies.length]);
 
-  const header = (isDentist ? DENTAL_HEADERS : GENERAL_HEADERS)[activeTab] || DENTAL_HEADERS.overview;
+  const header = (isDentist ? DENTAL_HEADERS : isImaging ? IMAGING_HEADERS : GENERAL_HEADERS)[activeTab] ||
+    (isImaging ? IMAGING_HEADERS.overview : DENTAL_HEADERS.overview);
 
   return (
     <DashboardShell
@@ -560,6 +598,60 @@ export default function DoctorDashboardPage() {
             />
           )}
 
+          {isImaging && activeTab === 'overview' && (
+            <ImagingCommandCenter
+              patients={patients}
+              studies={studies}
+              reports={reports}
+              appointments={appointments}
+              onNavigate={setActiveTab}
+              onSelectStudy={(st) => {
+                setSelectedPacsStudy(st);
+                setActiveTab('pacs');
+              }}
+            />
+          )}
+
+          {isImaging && activeTab === 'pacs' && (
+            <ImagingPacsViewerPanel
+              patients={patients}
+              studies={studies}
+              initialStudy={selectedPacsStudy}
+              onDataChanged={() => loadAll(true)}
+              onJumpToValidation={() => setActiveTab('validation')}
+            />
+          )}
+
+          {isImaging && activeTab === 'ultrasound' && (
+            <UltrasoundWorkspacePanel
+              patients={patients}
+              studies={studies}
+              onRefresh={loadAll}
+              onOpenInPacs={(st) => {
+                setSelectedPacsStudy(st);
+                setActiveTab('pacs');
+              }}
+              onNavigate={setActiveTab}
+            />
+          )}
+
+          {isImaging && activeTab === 'xray' && (
+            <DigitalXrayPanel
+              patients={patients}
+              studies={studies}
+              onRefresh={loadAll}
+              onOpenInPacs={(st) => {
+                setSelectedPacsStudy(st);
+                setActiveTab('pacs');
+              }}
+              onNavigate={setActiveTab}
+            />
+          )}
+
+          {isImaging && activeTab === 'longitudinal' && (
+            <ImagingLongitudinalComparePanel patients={patients} studies={studies} />
+          )}
+
           {activeTab === 'validation' && (
             <DoctorValidationPanel
               reports={reports}
@@ -595,7 +687,7 @@ export default function DoctorDashboardPage() {
             />
           )}
 
-          {!isDentist && activeTab === 'ai' && (
+          {!isDentist && !isImaging && activeTab === 'ai' && (
             <DoctorAiConsolePanel
               patients={patients}
               documents={documents}

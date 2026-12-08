@@ -57,6 +57,8 @@ export const clinicalApi = {
     }),
 
   // Órdenes, Estudios y Medicamentos
+  getStudies: (modality) =>
+    apiRequest(`/clinical/studies${modality ? `?modality=${encodeURIComponent(modality)}` : ''}`),
   createOrder: (payload) =>
     apiRequest('/clinical/orders', { method: 'POST', body: payload }),
   createStudy: (payload) =>
@@ -69,10 +71,10 @@ export const clinicalApi = {
     apiRequest(`/clinical/appointments${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   createAppointment: (payload) =>
     apiRequest('/clinical/appointments', { method: 'POST', body: payload }),
-  updateAppointmentStatus: (id, status) =>
+  updateAppointmentStatus: (id, statusOrPayload) =>
     apiRequest(`/clinical/appointments/${id}/status`, {
       method: 'PATCH',
-      body: { status },
+      body: typeof statusOrPayload === 'string' ? { status: statusOrPayload } : statusOrPayload,
     }),
   deleteAppointment: (id) =>
     apiRequest(`/clinical/appointments/${id}`, {
@@ -213,6 +215,55 @@ export const clinicalApi = {
           clinical_question: clinical_question || undefined,
           teeth_findings,
           planned_procedures,
+        },
+      })
+    ),
+
+  // Agente IA de Reconstrucción Volumétrica 3D para Imágenes Médicas (Multimodal + Visión CV)
+  runImaging3DReconstruct: async ({
+    patient_id = null,
+    filename = '',
+    extracted_text = '',
+    modality_hint = '',
+    image_stats = {},
+    image_data_url = null,
+    vision_analysis = null,
+  }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/imaging-3d-reconstruct', {
+        method: 'POST',
+        body: {
+          patient_id: patient_id ? Number(patient_id) : undefined,
+          filename,
+          extracted_text: extracted_text || undefined,
+          modality_hint: modality_hint || undefined,
+          image_stats,
+          image_data_url: image_data_url || undefined,
+          vision_analysis: vision_analysis || undefined,
+        },
+      })
+    ),
+
+  // Agente IA de Comparación Longitudinal 3D (Fractura Inicial vs. Yeso / Recuperación)
+  runImagingLongitudinalCompare: async ({ baseline_study_id, followup_study_id, clinical_notes = '' }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/imaging-longitudinal-compare', {
+        method: 'POST',
+        body: {
+          baseline_study_id: Number(baseline_study_id),
+          followup_study_id: Number(followup_study_id),
+          clinical_notes: clinical_notes || undefined,
+        },
+      })
+    ),
+  // Agente IA Simulador de Recuperación 3D (calcula tiempo, fases y modelo 3D recuperado para cualquier estudio)
+  runImagingRecoverySimulator: async ({ study_id, clinical_notes = '' }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/imaging-recovery-simulator', {
+        method: 'POST',
+        body: {
+          study_id: Number(study_id),
+          clinical_notes: clinical_notes || undefined,
         },
       })
     ),

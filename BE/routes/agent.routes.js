@@ -172,4 +172,41 @@ router.post(
   agentController.multidisciplinaryAdvisor
 );
 
+// === AGENTE DE RECONSTRUCCIÓN VOLUMÉTRICA 3D PARA IMÁGENES MÉDICAS ===
+router.post(
+  '/imaging-3d-reconstruct',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: false, type: 'number' },
+    filename: { required: false, type: 'string', maxLength: 260 },
+    extracted_text: { required: false, type: 'string', maxLength: 10000 },
+    modality_hint: { required: false, type: 'string', maxLength: 60 },
+    image_data_url: { required: false, type: 'string', maxLength: 5000000 },
+  }),
+  agentController.imaging3DReconstruct
+);
+
+// === AGENTE DE COMPARACIÓN LONGITUDINAL 3D (ANTES VS. YESO / RECUPERACIÓN) ===
+router.post(
+  '/imaging-longitudinal-compare',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    baseline_study_id: { required: true, type: 'number' },
+    followup_study_id: { required: true, type: 'number' },
+    clinical_notes: { required: false, type: 'string', maxLength: 2000 },
+  }),
+  agentController.imagingLongitudinalCompare
+);
+
+// === AGENTE IA SIMULADOR DE RECUPERACIÓN 3D (ANALIZA CUALQUIER FRACTURA/LESIÓN Y PROYECTA MODELO RECUPERADO) ===
+router.post(
+  '/imaging-recovery-simulator',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    study_id: { required: true, type: 'number' },
+    clinical_notes: { required: false, type: 'string', maxLength: 2000 },
+  }),
+  agentController.imagingRecoverySimulator
+);
+
 module.exports = router;

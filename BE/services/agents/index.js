@@ -16,6 +16,8 @@ const {
   runDentalPdfExtractor,
 } = require('./dental.agents');
 const { runMultidisciplinaryClinicalAdvisor } = require('./multidisciplinaryAdvisor.agent');
+const { runImaging3DReconstruct } = require('./imaging3d.agent');
+const { runImagingLongitudinalCompare, runImagingRecoverySimulator } = require('./imagingLongitudinal.agent');
 
 module.exports = {
   runRadiologyPreAnalysis,
@@ -32,4 +34,7 @@ module.exports = {
   runDentalVoiceSoap,
   runDentalPdfExtractor,
   runMultidisciplinaryClinicalAdvisor,
+  runImaging3DReconstruct,
+  runImagingLongitudinalCompare,
+  runImagingRecoverySimulator,
 };

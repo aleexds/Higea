@@ -9,41 +9,152 @@ function isDentalDoctor(user) {
   return Boolean(user && !user.roles?.includes('admin') && /odontolog|ortodon|dent/i.test(user.specialty || ''));
 }
 
+function isImagingDoctor(user) {
+  return Boolean(
+    user &&
+      !user.roles?.includes('admin') &&
+      /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(user.specialty || '')
+  );
+}
+
 function isOtherMedicalBranchText(text) {
-  return /tor[aá]cic|pulmon|n[oó]dulo|cardio|renal|hemograma|lip[ií]dic|metab[oó]lic|abdomen|cerebral|hep[aá]tic|gastro|tiroid|neumolog|nefrolog|ecograf[ií]a abdominal|radiograf[ií]a de t[oó]rax|contraste yodado/i.test(
+  return /tor[aá]cic|pulmon|n[oó]dulo|cardio|renal|hemograma|lip[ií]dic|metab[oó]lic|abdomen|cerebral|hep[aá]tic|gastro|tiroid|neumolog|nefrolog|ecograf[ií]a|radiograf[ií]a\s+(?:de\s+t[oó]rax|digital)|contraste\s+yodado|ultrasonido|obst[eé]tric|doppler|aedf|redf|tibia|peron[eé]|antebrazo|c[uú]bito|pierna|columna\s+(?:lumbar|cervical|tor[aá]cica)|vertebr|\bl[1-5]\b|costal|costilla|senos\s+paranasales|hemosinus|cigom[aá]tic|colelitiasis|ves[ií]cula|lito\s+vesicular|[ií]leo|hidroa[eé]reo|quiste\s+(?:hep[aá]tic|renal|cortical)|hepatorrenal|rayos\s*x|tomograf[ií]a|\btac\b|im[aá]genes\s+m[eé]dicas|traumatolog|extremidades|f[eé]mur|h[uú]mero|rodilla|tobillo|pelvis|creatinina|hba1c/i.test(
     String(text || '')
   );
+}
+
+function isDentalSpecificText(text) {
+  return /odont|ortodon|caries|\bfdi\b|pieza\s*#|endodon|periodon|gingiv|bruxismo|maloclus|oclusi[oó]n\s+(?:dental|clase)|intraoral|alineador|molar(?:es)?\b|incisivo|premolar|coronas?\s+zirconio|esc[aá]ner\s+dental|\bdental(?:es)?\b|panor[aá]mica\s+dental|ortopantomograf|cefalometr|arcada\s+(?:dental|dentaria|superior|inferior)|sonrisa|sill[oó]n\s+dental|brackets|rehabilitaci[oó]n\s+oral|destartraje|profilaxis\s+(?:dental|oral|bucal)|pr[oó]tesis\s+dental/i.test(
+    String(text || '')
+  );
+}
+
+function isImagingStudyRecord(st) {
+  if (!st) return false;
+  if (['ultrasound', 'ct', 'mri'].includes(st.modality)) return true;
+  if (st.metadata?.anatomy_mode || st.metadata?.has_3d_model) return true;
+  return isOtherMedicalBranchText(`${st.title || ''} ${st.metadata?.submodality || ''} ${st.metadata?.body_part || ''}`);
+}
+
+function isDentalStudyRecord(st) {
+  if (!st) return false;
+  if (st.metadata?.source === 'dental') return true;
+  return isDentalSpecificText(`${st.title || ''} ${st.metadata?.submodality || ''} ${st.metadata?.body_part || ''}`);
 }
 
 function isDentalAreaLabel(area) {
   return /ortodon|odont|periodon|endodon|maxilo|dental|rehabilitaci[oó]n oral/i.test(String(area || ''));
 }
 
+function isImagingAreaLabel(area) {
+  return /im[aá]genes|radiolog|ultrasonid|rayos\s*x|doppler/i.test(String(area || ''));
+}
+
+function buildAppointmentSummary(appointments = []) {
+  const list = Array.isArray(appointments) ? appointments : [];
+  const inPerson = list.filter((a) => a.modality === 'in_person');
+  const telehealth = list.filter((a) => a.modality === 'telehealth');
+  const isPresent = (a) => a.attendance_status === 'present' || a.status === 'completed';
+  const isAbsent = (a) => a.attendance_status === 'absent' || a.status === 'no_show';
+
+  const presentCount = list.filter(isPresent).length;
+  const absentCount = list.filter(isAbsent).length;
+  const inPersonPresent = inPerson.filter(isPresent).length;
+  const inPersonAbsent = inPerson.filter(isAbsent).length;
+  const pendingCount = list.filter((a) => ['scheduled', 'confirmed'].includes(a.status)).length;
+  const cancelledCount = list.filter((a) => a.status === 'cancelled').length;
+  const concluded = presentCount + absentCount;
+
+  return {
+    total: list.length,
+    in_person_total: inPerson.length,
+    telehealth_total: telehealth.length,
+    present_count: presentCount,
+    absent_count: absentCount,
+    in_person_present: inPersonPresent,
+    in_person_absent: inPersonAbsent,
+    pending_count: pendingCount,
+    cancelled_count: cancelledCount,
+    attendance_rate_pct: concluded > 0 ? Math.round((presentCount / concluded) * 100) : null,
+  };
+}
+
+function belongsToDoctorArea(appt, user) {
+  if (!user || user.roles?.includes('admin')) return true;
+  if (isDentalDoctor(user)) {
+    if (appt.medical_area) {
+      return isDentalAreaLabel(appt.medical_area) && !isOtherMedicalBranchText(`${appt.reason || ''} ${appt.preparation_notes || ''}`);
+    }
+    return !isOtherMedicalBranchText(`${appt.reason || ''} ${appt.preparation_notes || ''}`);
+  }
+  if (isImagingDoctor(user)) {
+    if (appt.medical_area) {
+      return isImagingAreaLabel(appt.medical_area) && !isDentalSpecificText(`${appt.reason || ''} ${appt.preparation_notes || ''}`);
+    }
+    return Number(appt.doctor_id) === Number(user.id) && !isDentalSpecificText(`${appt.reason || ''} ${appt.preparation_notes || ''}`);
+  }
+  const docSpec = String(user.specialty || '').trim().toLowerCase();
+  if (docSpec && appt.medical_area) {
+    const areaLower = String(appt.medical_area).trim().toLowerCase();
+    return areaLower.includes(docSpec) || docSpec.includes(areaLower) || Number(appt.doctor_id) === Number(user.id);
+  }
+  return Number(appt.doctor_id) === Number(user.id);
+}
+
 function scopePatientDetailForDoctor(patientModel, user) {
-  if (!isDentalDoctor(user)) return patientModel;
   const json = typeof patientModel.toJSON === 'function' ? patientModel.toJSON() : { ...patientModel };
 
-  json.assigned_areas = (json.assigned_areas || []).filter(isDentalAreaLabel);
+  if (isDentalDoctor(user)) {
+    json.assigned_areas = (json.assigned_areas || []).filter(isDentalAreaLabel);
 
-  json.diagnosticStudies = (json.diagnosticStudies || []).filter(
-    (st) => !isOtherMedicalBranchText(st.title) && st.modality !== 'ultrasound' && st.modality !== 'lab_panel'
-  );
-  json.diagnosticStudies = json.diagnosticStudies.map((st) => ({
-    ...st,
-    reports: (st.reports || []).filter((r) => !isOtherMedicalBranchText(`${r.findings || ''} ${r.conclusion || ''}`)),
-  }));
+    const allowedStudies = (json.diagnosticStudies || []).filter(
+      (st) => !isImagingStudyRecord(st) && st.modality !== 'lab_panel'
+    );
+    const allowedStudyIds = new Set(allowedStudies.map((s) => s.id));
+    json.diagnosticStudies = allowedStudies.map((st) => ({
+      ...st,
+      reports: (st.reports || []).filter((r) => !isOtherMedicalBranchText(`${r.findings || ''} ${r.conclusion || ''} ${r.ai_draft || ''}`)),
+    }));
 
-  json.diagnosticReports = (json.diagnosticReports || []).filter(
-    (r) => !isOtherMedicalBranchText(`${r.findings || ''} ${r.conclusion || ''}`)
-  );
+    json.diagnosticReports = (json.diagnosticReports || []).filter(
+      (r) =>
+        (!r.study_id || allowedStudyIds.has(r.study_id)) &&
+        !isOtherMedicalBranchText(`${r.findings || ''} ${r.conclusion || ''} ${r.ai_draft || ''}`)
+    );
 
-  json.clinicalOrders = (json.clinicalOrders || []).filter(
-    (o) => !isOtherMedicalBranchText(`${o.title || ''} ${o.description || ''}`)
-  );
+    json.clinicalOrders = (json.clinicalOrders || []).filter(
+      (o) => o.order_type !== 'laboratory' && !isOtherMedicalBranchText(`${o.title || ''} ${o.description || ''}`)
+    );
+  } else if (isImagingDoctor(user)) {
+    json.dentalRecord = null;
+    json.assigned_areas = (json.assigned_areas || []).filter(isImagingAreaLabel);
 
-  json.appointments = (json.appointments || []).filter(
-    (a) => !isOtherMedicalBranchText(`${a.reason || ''} ${a.preparation_notes || ''}`)
-  );
+    const allowedStudies = (json.diagnosticStudies || []).filter(
+      (st) => ['ultrasound', 'xray', 'ct', 'mri'].includes(st.modality) && !isDentalStudyRecord(st)
+    );
+    const allowedStudyIds = new Set(allowedStudies.map((s) => s.id));
+    json.diagnosticStudies = allowedStudies.map((st) => ({
+      ...st,
+      reports: (st.reports || []).filter(
+        (r) => isImagingStudyRecord(st) || !isDentalSpecificText(`${r.findings || ''} ${r.conclusion || ''} ${r.ai_draft || ''}`)
+      ),
+    }));
+
+    const imagingStudyIds = new Set(allowedStudies.filter(isImagingStudyRecord).map((s) => s.id));
+    json.diagnosticReports = (json.diagnosticReports || []).filter(
+      (r) =>
+        (!r.study_id || allowedStudyIds.has(r.study_id)) &&
+        ((r.study_id && imagingStudyIds.has(r.study_id)) ||
+          !isDentalSpecificText(`${r.findings || ''} ${r.conclusion || ''} ${r.ai_draft || ''}`))
+    );
+
+    json.clinicalOrders = (json.clinicalOrders || []).filter(
+      (o) => !isDentalSpecificText(`${o.title || ''} ${o.description || ''}`)
+    );
+  }
+
+  json.appointments = (json.appointments || []).filter((a) => belongsToDoctorArea(a, user));
+  json.appointment_summary = buildAppointmentSummary(json.appointments);
 
   return json;
 }
@@ -116,7 +227,23 @@ async function getMyPatients(req, res, next) {
       order: [['updated_at', 'DESC']],
     });
 
-    return res.status(200).json({ success: true, data: patients });
+    const scoped = patients.map((p) => {
+      const json = typeof p.toJSON === 'function' ? p.toJSON() : { ...p };
+      if (isDentalDoctor(req.user)) {
+        json.assigned_areas = (json.assigned_areas || []).filter(isDentalAreaLabel);
+        json.diagnosticStudies = (json.diagnosticStudies || []).filter(
+          (st) => !isImagingStudyRecord(st) && st.modality !== 'lab_panel'
+        );
+      } else if (isImagingDoctor(req.user)) {
+        json.assigned_areas = (json.assigned_areas || []).filter(isImagingAreaLabel);
+        json.diagnosticStudies = (json.diagnosticStudies || []).filter(
+          (st) => ['ultrasound', 'xray', 'ct', 'mri'].includes(st.modality) && !isDentalStudyRecord(st)
+        );
+      }
+      return json;
+    });
+
+    return res.status(200).json({ success: true, data: scoped });
   } catch (err) {
     return next(err);
   }
@@ -428,7 +555,11 @@ async function getPatientDetail(req, res, next) {
           as: 'medications',
           include: [{ model: db.MedicationSchedule, as: 'schedules' }],
         },
-        { model: db.Appointment, as: 'appointments' },
+        {
+          model: db.Appointment,
+          as: 'appointments',
+          include: [{ model: db.User, as: 'doctor', attributes: ['id', 'full_name', 'specialty'] }],
+        },
         { model: db.DentalRecord, as: 'dentalRecord', required: false },
       ],
     });
@@ -485,7 +616,11 @@ async function updatePatientClinicalProfile(req, res, next) {
           as: 'medications',
           include: [{ model: db.MedicationSchedule, as: 'schedules' }],
         },
-        { model: db.Appointment, as: 'appointments' },
+        {
+          model: db.Appointment,
+          as: 'appointments',
+          include: [{ model: db.User, as: 'doctor', attributes: ['id', 'full_name', 'specialty'] }],
+        },
         { model: db.DentalRecord, as: 'dentalRecord', required: false },
       ],
     });
@@ -511,7 +646,7 @@ async function listReports(req, res, next) {
     const reports = await db.DiagnosticReport.findAll({
       where,
       include: [
-        { model: db.DiagnosticStudy, as: 'study', attributes: ['id', 'title', 'modality', 'performed_at'] },
+        { model: db.DiagnosticStudy, as: 'study', attributes: ['id', 'title', 'modality', 'performed_at', 'metadata'] },
         {
           model: db.Patient,
           as: 'patient',
@@ -523,9 +658,20 @@ async function listReports(req, res, next) {
 
     const scopedReports = isDentalDoctor(req.user)
       ? reports.filter(
-          (r) => !isOtherMedicalBranchText(`${r.study?.title || ''} ${r.findings || ''} ${r.conclusion || ''}`)
+          (r) =>
+            !isImagingStudyRecord(r.study) &&
+            r.study?.modality !== 'lab_panel' &&
+            !isOtherMedicalBranchText(`${r.study?.title || ''} ${r.findings || ''} ${r.conclusion || ''}`)
         )
-      : reports;
+      : isImagingDoctor(req.user)
+        ? reports.filter(
+            (r) =>
+              !isDentalStudyRecord(r.study) &&
+              r.study?.modality !== 'lab_panel' &&
+              (isImagingStudyRecord(r.study) ||
+                !isDentalSpecificText(`${r.study?.title || ''} ${r.findings || ''} ${r.conclusion || ''}`))
+          )
+        : reports;
 
     return res.status(200).json({ success: true, data: scopedReports });
   } catch (err) {
@@ -552,6 +698,53 @@ async function createClinicalOrder(req, res, next) {
     });
 
     return res.status(201).json({ success: true, data: order });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function listDiagnosticStudies(req, res, next) {
+  try {
+    const isAdmin = req.user.roles.includes('admin');
+    const where = {};
+    if (req.query.modality) {
+      where.modality = req.query.modality;
+    } else if (isImagingDoctor(req.user)) {
+      where.modality = { [Op.in]: ['ultrasound', 'xray', 'ct', 'mri'] };
+    }
+
+    if (!isAdmin) {
+      const links = await db.DoctorPatient.findAll({
+        where: { doctor_id: req.user.id, status: 'active' },
+        attributes: ['patient_id'],
+      });
+      const patientIds = links.map((l) => l.patient_id);
+      if (patientIds.length === 0) {
+        return res.status(200).json({ success: true, data: [] });
+      }
+      where.patient_id = { [Op.in]: patientIds };
+    }
+
+    const studies = await db.DiagnosticStudy.findAll({
+      where,
+      include: [
+        {
+          model: db.Patient,
+          as: 'patient',
+          include: [{ model: db.User, as: 'user', attributes: ['id', 'full_name', 'cedula', 'email'] }],
+        },
+        { model: db.DiagnosticReport, as: 'reports' },
+      ],
+      order: [['performed_at', 'DESC']],
+    });
+
+    const filtered = isImagingDoctor(req.user)
+      ? studies.filter((s) => !isDentalStudyRecord(s))
+      : isDentalDoctor(req.user)
+        ? studies.filter((s) => !isImagingStudyRecord(s) && s.modality !== 'lab_panel')
+        : studies;
+
+    return res.status(200).json({ success: true, data: filtered });
   } catch (err) {
     return next(err);
   }
@@ -680,13 +873,16 @@ async function getDoctorAppointments(req, res, next) {
           as: 'patient',
           include: [{ model: db.User, as: 'user', attributes: ['id', 'full_name', 'email'] }],
         },
+        {
+          model: db.User,
+          as: 'doctor',
+          attributes: ['id', 'full_name', 'specialty'],
+        },
       ],
       order: [['scheduled_at', 'ASC']],
     });
 
-    const scopedAppointments = isDentalDoctor(req.user)
-      ? appointments.filter((a) => !isOtherMedicalBranchText(`${a.reason || ''} ${a.preparation_notes || ''}`))
-      : appointments;
+    const scopedAppointments = appointments.filter((a) => belongsToDoctorArea(a, req.user));
 
     return res.status(200).json({ success: true, data: scopedAppointments });
   } catch (err) {
@@ -696,15 +892,30 @@ async function getDoctorAppointments(req, res, next) {
 
 async function createAppointment(req, res, next) {
   try {
-    const { patient_id, scheduled_at, duration_minutes, modality, location_or_link, reason, preparation_notes } =
-      req.body;
+    const {
+      patient_id,
+      scheduled_at,
+      duration_minutes,
+      modality,
+      medical_area,
+      location_or_link,
+      reason,
+      preparation_notes,
+    } = req.body;
     const patient = await db.Patient.findByPk(patient_id);
     if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
+
+    const defaultArea = isDentalDoctor(req.user)
+      ? 'Ortodoncia'
+      : isImagingDoctor(req.user)
+        ? 'Imágenes Médicas'
+        : String(req.user.specialty || '').trim() || 'Medicina General';
 
     const appointment = await db.Appointment.create({
       tenant_id: req.user.tenant_id || patient.tenant_id,
       patient_id: patient.id,
       doctor_id: req.user.id,
+      medical_area: String(medical_area || '').trim() || defaultArea,
       scheduled_at,
       duration_minutes: duration_minutes || 30,
       modality: modality || 'in_person',
@@ -712,6 +923,7 @@ async function createAppointment(req, res, next) {
       reason: reason.trim(),
       preparation_notes: preparation_notes || null,
       status: 'scheduled',
+      attendance_status: 'pending',
     });
 
     return res.status(201).json({ success: true, data: appointment });
@@ -725,8 +937,28 @@ async function updateAppointmentStatus(req, res, next) {
     const appointment = await db.Appointment.findByPk(req.params.id);
     if (!appointment) throw new AppError('Cita médica no encontrada.', 404, 'APPOINTMENT_NOT_FOUND');
 
+    let nextStatus = req.body.status || appointment.status;
+    let nextAttendance = req.body.attendance_status || appointment.attendance_status || 'pending';
+
+    if (req.body.attendance_status === 'present' && !req.body.status) {
+      nextStatus = 'completed';
+    } else if (req.body.attendance_status === 'absent' && !req.body.status) {
+      nextStatus = 'no_show';
+    } else if (req.body.attendance_status === 'pending' && !req.body.status && ['completed', 'no_show'].includes(appointment.status)) {
+      nextStatus = 'scheduled';
+    }
+
+    if (req.body.status === 'completed' && !req.body.attendance_status) {
+      nextAttendance = 'present';
+    } else if (req.body.status === 'no_show' && !req.body.attendance_status) {
+      nextAttendance = 'absent';
+    } else if (['scheduled', 'confirmed', 'cancelled'].includes(req.body.status) && !req.body.attendance_status) {
+      nextAttendance = 'pending';
+    }
+
     await appointment.update({
-      status: req.body.status,
+      status: nextStatus,
+      attendance_status: nextAttendance,
       ...(req.body.reminder_sent !== undefined ? { reminder_sent: Boolean(req.body.reminder_sent) } : {}),
     });
 
@@ -932,6 +1164,7 @@ module.exports = {
   upsertPatientDentalRecord,
   listReports,
   createClinicalOrder,
+  listDiagnosticStudies,
   createDiagnosticStudy,
   validateReport,
   prescribeMedication,
