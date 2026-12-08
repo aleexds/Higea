@@ -2,6 +2,60 @@
 
 const db = require('../../models');
 const { callLLM } = require('./llm.client');
+
+const PLAIN_TEXT_SPANISH_RULES = `
+REGLAS ESTRICTAS DE FORMATO Y ORTOGRAFÍA EN ESPAÑOL (OBLIGATORIAS):
+- Redacta EXCLUSIVAMENTE en texto plano profesional; PROHIBIDO usar formato Markdown.
+- NO utilices encabezados con almohadillas (#, ##, ###), negritas ni cursivas con asteriscos (**, *), guiones bajos (_), tablas con barras verticales (|...|), líneas separadoras (---), citas (>), comillas invertidas (\`) ni emojis.
+- Estructura el texto con encabezados claros en MAYÚSCULAS seguidos de dos puntos (por ejemplo: RESUMEN CLÍNICO:, HALLAZGOS POR PIEZA FDI:, IMPRESIÓN PRELIMINAR:, RECOMENDACIONES:) y listas con viñetas simples (•) separadas por saltos de línea.
+- Cumple estrictamente las reglas ortográficas y gramaticales del español (RAE): acentuación y tildes correctas (incluso en mayúsculas cuando corresponda), signos de apertura y cierre (¿?, ¡!), concordancia de género y número, uso correcto de comas y punto final en cada oración, sin errores de tipeo ni anglicismos innecesarios.`;
+
+/**
+ * Limpia cualquier rastro de formato Markdown en textos clínicos generados por IA
+ * y normaliza saltos de línea y puntuación para presentar texto plano impecable.
+ */
+function sanitizeDentalPlainText(raw = '') {
+  if (!raw || typeof raw !== 'string') return '';
+  let text = raw.replace(/\r\n/g, '\n');
+
+  // 1. Eliminar bloques de código y comillas invertidas
+  text = text.replace(/```[\s\S]*?```/g, (block) => block.replace(/```[a-zA-Z]*\n?|```/g, ''));
+  text = text.replace(/`([^`]+)`/g, '$1');
+
+  // 2. Eliminar filas separadoras de tablas Markdown (|---|---|) y líneas divisorias (---, ***)
+  text = text.replace(/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/gm, '');
+  text = text.replace(/^\s*(?:[-*_]\s*){3,}$/gm, '');
+  text = text.replace(/\s+---+\s+/g, '\n\n');
+
+  // 3. Convertir filas de tabla Markdown (| A | B | C |) en viñetas limpias
+  text = text.replace(/^\s*\|(.+)\|\s*$/gm, (_, row) => {
+    const cells = row
+      .split('|')
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (!cells.length) return '';
+    if (cells.length === 1) return `• ${cells[0]}`;
+    return `• ${cells[0]}: ${cells.slice(1).join(' — ')}`;
+  });
+
+  // 4. Quitar encabezados Markdown (#, ##, ###) tanto al inicio de línea como embebidos
+  text = text.replace(/(?:^|\n)\s*#{1,6}\s+/g, '\n');
+  text = text.replace(/\s+#{2,6}\s+/g, '\n\n');
+
+  // 5. Quitar citas (> ), negritas (**), cursivas (* / _) y emojis decorativos
+  text = text.replace(/^\s*>\s*/gm, '');
+  text = text.replace(/\*\*([^*]+)\*\*/g, '$1');
+  text = text.replace(/__([^_]+)__/g, '$1');
+  text = text.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g, '$1$2');
+  text = text.replace(/[⚠️✅❌🔹🔸📌📋🦷]/gu, '');
+
+  // 6. Normalizar viñetas "- " al inicio de línea a "• " y limpiar espacios múltiples
+  text = text.replace(/^\s*-\s+/gm, '• ');
+  text = text.replace(/[ \t]{2,}/g, ' ');
+  text = text.replace(/\n{3,}/g, '\n\n');
+
+  return text.trim();
+}
 const { executeAuditedAgent } = require('./baseAgent');
 const { AppError } = require('../../middlewares/error.middleware');
 const { generatePersonalizedClinicalAdvice } = require('./multidisciplinaryAdvisor.agent');
@@ -801,14 +855,14 @@ async function runDental3DAnalysis({ user, patientId, images = [], clinicalNotes
         ? { provider: visionLlm.provider, model: visionLlm.model, content: { summary: visionLlm.summary || scanData.ai_summary } }
         : await callLLM({
             systemPrompt:
-              'Eres un asistente IA especializado exclusivamente en Odontología y Rehabilitación Oral para Higea Costa Rica. Sintetiza un borrador técnico odontológico usando nomenclatura FDI (ISO 3950), describiendo piezas ausentes, malposiciones/apiñamiento, caries y supervisión profesional obligatoria.',
+              `Eres un asistente IA especializado exclusivamente en Odontología y Rehabilitación Oral para Higea Costa Rica. Sintetiza un borrador técnico odontológico usando nomenclatura FDI (ISO 3950), describiendo piezas ausentes, malposiciones/apiñamiento, caries y supervisión profesional obligatoria.\n${PLAIN_TEXT_SPANISH_RULES}`,
             userPrompt: `Paciente: ${patient.user?.full_name}. Condiciones: ${patient.chronic_conditions || 'Ninguna'}. Alergias: ${patient.allergies || 'Ninguna'}. Imágenes: ${images.length} (${images.map((i) => i.view_type).join(', ')}). Notas: ${clinicalNotes || 'Evaluación integral'}. Hallazgos: ${scanData.ai_summary}`,
             fallbackBuilder: () => ({
               summary: scanData.ai_summary,
             }),
           });
 
-      const finalSummary = llm.content?.text || llm.content?.summary || scanData.ai_summary;
+      const finalSummary = sanitizeDentalPlainText(llm.content?.text || llm.content?.summary || scanData.ai_summary);
       const flaggedTeeth = scanData.teeth.filter(
         (t) => t.status !== 'healthy' && !(t.status === 'missing' && t.subtype === 'third_molar')
       );
@@ -1241,7 +1295,7 @@ async function runDentalPeriodontalRisk({ user, patientId, plannedProcedure = 'P
 
       const llm = await callLLM({
         systemPrompt:
-          'Eres un especialista IA en Medicina Oral y Periodoncia para odontólogos de Higea. Evalúa seguridad pre-anestésica, antibiótica y periodontal con precisión citando todas las alergias y condiciones del paciente.',
+          `Eres un especialista IA en Medicina Oral y Periodoncia para odontólogos de Higea. Evalúa seguridad pre-anestésica, antibiótica y periodontal con precisión citando todas las alergias y condiciones del paciente.\n${PLAIN_TEXT_SPANISH_RULES}`,
         userPrompt: `Procedimiento planeado: ${plannedProcedure}. Paciente: ${ctx.profile.full_name} (Céd. ${ctx.profile.cedula}). Crónicas: ${chronic}. Alergias: ${allergies}. Medicamentos: ${meds.join(', ') || 'Ninguno'}. Sondaje: ${probingNotes || 'Sin notas'}.`,
         fallbackBuilder: () => ({
           summary: `Evaluación pre-operatoria completada para "${plannedProcedure}" en ${ctx.profile.full_name}. Nivel de riesgo: ${riskLevel}. Alergias registradas: ${allergies}. Antecedentes: ${chronic}.`,
@@ -1260,7 +1314,7 @@ async function runDentalPeriodontalRisk({ user, patientId, plannedProcedure = 'P
           allergies,
           chronic_conditions: chronic,
           checklist,
-          summary: llm.content?.text || llm.content?.summary,
+          summary: sanitizeDentalPlainText(llm.content?.text || llm.content?.summary || ''),
         },
       };
     },
@@ -1287,7 +1341,7 @@ async function runDentalVoiceSoap({ user, patientId, dictationText }) {
 
       const llm = await callLLM({
         systemPrompt:
-          'Eres un escriba clínico odontológico IA de Higea. Convierte el dictado del odontólogo en una nota SOAP estructurada (Subjetivo, Objetivo, Análisis FDI, Plan) clara y concisa.',
+          `Eres un escriba clínico odontológico IA de Higea. Convierte el dictado del odontólogo en una nota SOAP estructurada (Subjetivo, Objetivo, Análisis FDI, Plan) clara y concisa.\n${PLAIN_TEXT_SPANISH_RULES}`,
         userPrompt: `Paciente: ${patient?.user?.full_name || 'Consulta actual'}. Dictado del odontólogo: "${dictationText}"`,
         fallbackBuilder: () => ({
           soap: {
@@ -1300,17 +1354,24 @@ async function runDentalVoiceSoap({ user, patientId, dictationText }) {
         }),
       });
 
+      const rawSoap = llm.content?.soap || {
+        subjective: dictationText,
+        objective: 'Evaluación intraoral registrada por el odontólogo.',
+        assessment: llm.content?.text || 'Nota clínica estructurada.',
+        plan: 'Seguimiento odontológico programado.',
+      };
+
       return {
         provider: llm.provider,
         model: llm.model,
         output: {
           patient_name: patient?.user?.full_name || 'Paciente en consulta',
           detected_fdi: llm.content?.detected_fdi || fdiMatches,
-          soap: llm.content?.soap || {
-            subjective: dictationText,
-            objective: 'Evaluación intraoral registrada por el odontólogo.',
-            assessment: llm.content?.text || 'Nota clínica estructurada.',
-            plan: 'Seguimiento odontológico programado.',
+          soap: {
+            subjective: sanitizeDentalPlainText(rawSoap.subjective || ''),
+            objective: sanitizeDentalPlainText(rawSoap.objective || ''),
+            assessment: sanitizeDentalPlainText(rawSoap.assessment || ''),
+            plan: sanitizeDentalPlainText(rawSoap.plan || ''),
           },
         },
       };
@@ -1472,14 +1533,14 @@ async function runDentalPdfExtractor({
         ? { provider: visionLlm.provider, model: visionLlm.model, content: { summary: visionLlm.summary || scanData.ai_summary } }
         : await callLLM({
             systemPrompt:
-              'Eres un extractor clínico IA especializado en reportes PDF de escáneres intraorales y radiología odontológica en Higea Costa Rica. Sintetiza los hallazgos FDI extraídos del PDF con precisión técnica para el odontólogo.',
+              `Eres un extractor clínico IA especializado en reportes PDF de escáneres intraorales y radiología odontológica en Higea Costa Rica. Sintetiza los hallazgos FDI extraídos del PDF con precisión técnica para el odontólogo.\n${PLAIN_TEXT_SPANISH_RULES}`,
             userPrompt: `Archivo PDF: ${pdfName} (${pageCount} páginas, ${normalizedImages.length} fotos extraídas). Paciente: ${patient.user?.full_name}. Texto extraído del PDF: "${extractedText.slice(0, 1200)}". Notas: "${clinicalNotes}". Resumen visual: ${scanData.ai_summary}`,
             fallbackBuilder: () => ({
               summary: `PDF de escáner dental "${pdfName}" analizado con visión intraoral (${normalizedImages.length} fotografía(s) extraídas de ${pageCount} pág.). ${scanData.ai_summary}`,
             }),
           });
 
-      const finalSummary = llm.content?.text || llm.content?.summary || scanData.ai_summary;
+      const finalSummary = sanitizeDentalPlainText(llm.content?.text || llm.content?.summary || scanData.ai_summary);
       const flaggedTeeth = scanData.teeth.filter(
         (t) => t.status !== 'healthy' && !(t.status === 'missing' && t.subtype === 'third_molar')
       );

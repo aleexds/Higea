@@ -1208,8 +1208,22 @@ export default function Dental3DScannerPanel({
             </div>
           </div>
 
-          <p style={{ margin: 0, fontSize: '0.85rem', color: '#334155', lineHeight: 1.6 }}>
-            {scanResult.ai_summary}
+          <p style={{ margin: 0, fontSize: '0.85rem', color: '#334155', lineHeight: 1.65, whiteSpace: 'pre-line' }}>
+            {String(scanResult.ai_summary || '')
+              .replace(/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/gm, '')
+              .replace(/^\s*(?:[-*_]\s*){3,}$/gm, '')
+              .replace(/\s+---+\s+/g, '\n\n')
+              .replace(/^\s*\|(.+)\|\s*$/gm, (_, row) => {
+                const cells = row.split('|').map((c) => c.trim()).filter(Boolean);
+                return cells.length > 1 ? `• ${cells[0]}: ${cells.slice(1).join(' — ')}` : cells[0] ? `• ${cells[0]}` : '';
+              })
+              .replace(/(?:^|\n)\s*#{1,6}\s+/g, '\n')
+              .replace(/\s+#{2,6}\s+/g, '\n\n')
+              .replace(/^\s*>\s*/gm, '')
+              .replace(/\*\*([^*]+)\*\*/g, '$1')
+              .replace(/__([^_]+)__/g, '$1')
+              .replace(/\n{3,}/g, '\n\n')
+              .trim()}
           </p>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>

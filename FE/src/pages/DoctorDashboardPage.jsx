@@ -665,7 +665,7 @@ export default function DoctorDashboardPage() {
             <DoctorPatientsPanel
               patients={patients}
               doctorSpecialty={user?.specialty || ''}
-              allowReceptionActions={false}
+              allowReceptionActions
               onDataChanged={() => loadAll(true)}
               onJumpToValidation={() => setActiveTab('validation')}
               onOpenPatientScanner3D={
