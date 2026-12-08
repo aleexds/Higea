@@ -13,6 +13,7 @@ import {
   Scan,
   Waves,
   Radio,
+  GitCompareArrows,
 } from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
 import DoctorValidationPanel from '../components/doctor/DoctorValidationPanel';
@@ -28,6 +29,7 @@ import ImagingCommandCenter from '../components/doctor/imaging/ImagingCommandCen
 import ImagingPacsViewerPanel from '../components/doctor/imaging/ImagingPacsViewerPanel';
 import UltrasoundWorkspacePanel from '../components/doctor/imaging/UltrasoundWorkspacePanel';
 import DigitalXrayPanel from '../components/doctor/imaging/DigitalXrayPanel';
+import ImagingLongitudinalComparePanel from '../components/doctor/imaging/ImagingLongitudinalComparePanel';
 import { clinicalApi } from '../services/clinicalApi';
 import { useAuth } from '../context/AuthContext';
 
@@ -111,8 +113,9 @@ const DENTAL_HEADERS = {
 const IMAGING_HEADERS = {
   overview: { title: 'Imágenes Médicas · Centro de Mando', subtitle: 'Control de salas de ultrasonido, rayos X digitales y reportes pendientes de firma.' },
   pacs: { title: 'Visor PACS Diagnóstico', subtitle: 'Inspección de placas y ecografías con brillo, contraste, negativo, zoom y medición en mm.' },
-  ultrasound: { title: 'Ultrasonido (General, Obstétrico y Doppler)', subtitle: 'Protocolos ecográficos estructurados, biometría fetal Hadlock e índices hemodinámicos Doppler.' },
+  ultrasound: { title: 'Ultrasonido (General y Doppler Vascular)', subtitle: 'Protocolos ecográficos estructurados de órganos abdominales e índices hemodinámicos Doppler.' },
   xray: { title: 'Rayos X Digitales', subtitle: 'Adquisición digital, parámetros kVp/mAs, lectura sistemática y pre-informe radiológico.' },
+  longitudinal: { title: 'Comparador Longitudinal 3D', subtitle: 'Evolución de fracturas y lesiones lado a lado: fractura inicial, control en yeso y consolidación ósea con análisis IA.' },
   validation: { title: 'Firma Médica de Informes', subtitle: 'Revisa y autoriza los informes de ultrasonido y rayos X antes de liberarlos al paciente.' },
   patients: { title: 'Pacientes y Expediente de Imágenes', subtitle: 'Historial de estudios ecográficos, radiográficos, citas del área y antecedentes clave.' },
   appointments: { title: 'Agenda de Salas de Imágenes', subtitle: 'Gestiona citas presenciales de ultrasonido y rayos X digitales.' },
@@ -452,6 +455,7 @@ export default function DoctorDashboardPage() {
         { id: 'pacs', label: 'Visor PACS', icon: Scan, badge: studies.length, section: 'Estaciones Diagnósticas' },
         { id: 'ultrasound', label: 'Ultrasonido', icon: Waves, section: 'Estaciones Diagnósticas' },
         { id: 'xray', label: 'Rayos X Digitales', icon: Radio, section: 'Estaciones Diagnósticas' },
+        { id: 'longitudinal', label: 'Comparador Longitudinal', icon: GitCompareArrows, section: 'Estaciones Diagnósticas' },
         { id: 'validation', label: 'Firma Médica', icon: FileCheck2, badge: pendingReportsCount, badgeTone: 'amber', section: 'Operación Clínica' },
         { id: 'patients', label: 'Mis Pacientes', icon: Users, badge: patients.length, section: 'Operación Clínica' },
         { id: 'appointments', label: 'Agenda Salas', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
@@ -642,6 +646,10 @@ export default function DoctorDashboardPage() {
               }}
               onNavigate={setActiveTab}
             />
+          )}
+
+          {isImaging && activeTab === 'longitudinal' && (
+            <ImagingLongitudinalComparePanel patients={patients} studies={studies} />
           )}
 
           {activeTab === 'validation' && (

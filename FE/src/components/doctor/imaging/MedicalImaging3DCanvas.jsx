@@ -17,7 +17,6 @@ import {
   buildRealisticAnkle,
 } from './anatomyBuilders3D';
 import { buildRealGlbAnatomyScene } from './realAnatomyGlbEngine';
-import Obstetric4DStudioViewer from './Obstetric4DStudioViewer';
 
 const CAMERA_PRESETS = {
   frontal: { yaw: 0, pitch: 0.08, dist: 5.0 },
@@ -32,10 +31,6 @@ export default function MedicalImaging3DCanvas({
   subtitle = 'Arrastra para rotar 360° · Rueda para zoom · Clic en cualquier estructura para inspeccionar',
   kvp = 115,
   inverted = false,
-  gestationalWeeks = 28,
-  fcf = 146,
-  presentation = 'Cefálica',
-  onChangePresentation = null,
   vps = 52,
   vfd = 21,
   ir = 0.6,
@@ -46,26 +41,9 @@ export default function MedicalImaging3DCanvas({
   height = 400,
   compact = false,
 }) {
-  const effectiveMode = aiBlueprint?.anatomy_mode || mode;
+  const rawMode = aiBlueprint?.anatomy_mode || mode;
+  const effectiveMode = rawMode === 'ultrasound_obstetric' ? 'ultrasound_general' : rawMode;
   const pathology = aiBlueprint?.pathology || null;
-
-  // En Obstétrico 3D/4D, usar el estudio fotorrealista HD-Live (GE Voluson) en lugar de primitivas
-  if (effectiveMode === 'ultrasound_obstetric') {
-    return (
-      <Obstetric4DStudioViewer
-        title={title}
-        gestationalWeeks={gestationalWeeks}
-        fcf={fcf}
-        presentation={presentation}
-        onChangePresentation={onChangePresentation}
-        referenceImageUrl={referenceImageUrl}
-        referenceLabel={referenceLabel}
-        aiAnalyzing={aiAnalyzing}
-        height={height}
-        compact={compact}
-      />
-    );
-  }
 
   return (
     <RealMedical3DViewport
@@ -137,11 +115,36 @@ function RealMedical3DViewport({
     scanPlaneRef.current = scanPlaneOn;
   }, [scanPlaneOn]);
 
+  // Normalizar yaw al ángulo equivalente más cercano para evitar vueltas completas innecesarias
+  const snapYawNear = (target) => {
+    const c = controlsRef.current;
+    const TWO_PI = Math.PI * 2;
+    let diff = ((c.yaw - target) % TWO_PI + TWO_PI) % TWO_PI;
+    if (diff > Math.PI) diff -= TWO_PI;
+    c.yaw = target + diff;
+    c.targetYaw = target;
+  };
+
+  // Orientar automáticamente la cámara a vista oblicua-lateral en compresión vertebral para ver la cuña anterior al instante
+  useEffect(() => {
+    if (effectiveMode === 'xray_spine' && pathology?.has_pathology) {
+      setCameraPreset('lateral');
+      snapYawNear(Math.PI * 0.36);
+      controlsRef.current.targetPitch = 0.08;
+      controlsRef.current.targetDist = 5.0;
+    } else {
+      setCameraPreset('frontal');
+      snapYawNear(CAMERA_PRESETS.frontal.yaw);
+      controlsRef.current.targetPitch = CAMERA_PRESETS.frontal.pitch;
+      controlsRef.current.targetDist = CAMERA_PRESETS.frontal.dist;
+    }
+  }, [effectiveMode, pathology?.has_pathology, pathology?.vertebra_level]);
+
   const applyPreset = (key) => {
     const p = CAMERA_PRESETS[key];
     if (!p) return;
     setCameraPreset(key);
-    controlsRef.current.targetYaw = p.yaw;
+    snapYawNear(p.yaw);
     controlsRef.current.targetPitch = p.pitch;
     controlsRef.current.targetDist = p.dist;
   };
@@ -233,7 +236,7 @@ function RealMedical3DViewport({
     };
 
     if (effectiveMode === 'ultrasound_doppler') {
-      extras = buildRealisticDoppler(anatomyRoot, { vps, vfd, ir });
+      extras = buildRealisticDoppler(anatomyRoot, { vps, vfd, ir, pathology });
       setLoadingGlb(false);
     } else {
       setLoadingGlb(true);
@@ -361,9 +364,17 @@ function RealMedical3DViewport({
         extras.pulses.forEach((ring) => ring.scale.setScalar(s));
       }
       if (extras.flowParticles) {
+        const cycle = (elapsed * 1.15) % 1;
         const sysWave = 0.65 + 0.65 * Math.max(0, Math.sin(elapsed * 4.4));
+        // En AEDF/REDF: pico sistólico agudo seguido de reflujo diastólico negativo (dirección inversa)
+        const redfFactor =
+          cycle < 0.24
+            ? 1.75 * Math.sin((cycle / 0.24) * Math.PI)
+            : cycle < 0.4
+            ? 0.05
+            : -0.48 * Math.sin(((cycle - 0.4) / 0.6) * Math.PI);
         for (const p of extras.flowParticles) {
-          const factor = p.pulsatile ? sysWave : 1.0;
+          const factor = p.hasReversal ? redfFactor : p.pulsatile ? sysWave : 1.0;
           p.t = (p.t + dt * p.speed * factor * p.dir + 1) % 1;
           const pos = p.curve.getPointAt(p.t);
           p.curve.getTangentAt(p.t, tangent);
@@ -586,6 +597,7 @@ function RealMedical3DViewport({
             style={{
               display: 'flex',
               alignItems: 'center',
+              justifyContent: 'space-between',
               gap: '6px',
               fontSize: '0.77rem',
               fontWeight: 800,
@@ -595,8 +607,29 @@ function RealMedical3DViewport({
                   : '#5EEAD4',
             }}
           >
-            <Crosshair size={13} />
-            {selectedHotspot ? selectedHotspot.label : `Simulación IA: ${pathology.title}`}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Crosshair size={13} />
+              {selectedHotspot ? selectedHotspot.label : pathology.title}
+            </span>
+            {!selectedHotspot && pathology?.measurements_source && (
+              <span
+                style={{
+                  fontSize: '0.62rem',
+                  fontWeight: 700,
+                  padding: '2px 7px',
+                  borderRadius: '999px',
+                  background: 'rgba(20, 184, 166, 0.2)',
+                  color: '#99F6E4',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {pathology.measurements_source === 'vision_llm+cv'
+                  ? 'Visión IA + Píxeles'
+                  : pathology.measurements_source === 'text_llm+cv'
+                  ? 'IA + Píxeles CV'
+                  : 'Cálculo Píxeles CV'}
+              </span>
+            )}
           </div>
           <div style={{ fontSize: '0.72rem', color: '#CBD5E1', marginTop: '3px', lineHeight: 1.4 }}>
             {selectedHotspot ? selectedHotspot.detail : pathology.clinical_summary}

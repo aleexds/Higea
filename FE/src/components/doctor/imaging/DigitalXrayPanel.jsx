@@ -141,15 +141,15 @@ export default function DigitalXrayPanel({
     if (!patientId && patients[0]?.id) setPatientId(String(patients[0].id));
   }, [patients, patientId]);
 
-  const syncChecklistForPathology = (regionDef, hasFracture) => {
+  const syncChecklistForPathology = (regionDef, hasPathology) => {
     const next = {};
     for (const item of regionDef.checklist) {
-      const contradictsFracture =
-        hasFracture &&
-        /sin trazos de fractura|sin fracturas por compresi|sin fractura evidente|sin alteraciones agudas|sin niveles hidroa/i.test(
+      const contradictsPathology =
+        hasPathology &&
+        /sin trazos de fractura|sin fracturas por compresi|sin fractura evidente|sin alteraciones agudas|sin niveles hidroa|ausencia de niveles hidroa|distribuci[oó]n de gas intestinal dentro|adecuadamente neumatizados|bien ventilados|alineaci[oó]n vertebral conservada/i.test(
           item
         );
-      next[item] = !contradictsFracture;
+      next[item] = !contradictsPathology;
     }
     setCheckedItems(next);
   };
@@ -167,15 +167,20 @@ export default function DigitalXrayPanel({
     setImageName('');
   };
 
-  const buildRegionDefaultPathology = (targetMode) => {
+  const buildRegionDefaultPathology = (targetMode, selectedLaterality = laterality) => {
+    const side =
+      selectedLaterality === 'Izquierda' ? 'left' : selectedLaterality === 'Derecha' ? 'right' : 'right';
+    const sideLabelFem = side === 'left' ? 'Izquierda' : 'Derecha';
+    const sideLabelMasc = side === 'left' ? 'Izquierdo' : 'Derecho';
     if (targetMode === 'xray_thorax') {
       return {
         has_pathology: true,
         pathology_type: 'fracture',
         severity: 'high',
-        target_bones: ['right-fifth-rib', 'right-sixth-rib', 'right-seventh-rib'],
-        title: 'Fracturas Costales Arcos Medios Derechos (5.º–7.º)',
-        clinical_summary: 'Trazo de fractura oblicuo segmentario en 5.º, 6.º y 7.º arcos costales derechos con escalón cortical.',
+        side,
+        target_bones: [`${side}-fifth-rib`, `${side}-sixth-rib`, `${side}-seventh-rib`],
+        title: `Simulación Manual · Fracturas Costales (${sideLabelFem})`,
+        clinical_summary: `Simulación manual de fractura segmentaria costal (${sideLabelFem.toLowerCase()}) para explicación al paciente.`,
       };
     }
     if (targetMode === 'xray_spine') {
@@ -183,10 +188,14 @@ export default function DigitalXrayPanel({
         has_pathology: true,
         pathology_type: 'fracture',
         severity: 'high',
+        side: 'midline',
+        spine_region: 'lumbar',
         target_bones: ['L2'],
         vertebra_level: 'L2',
-        title: 'Fractura por Compresión en Cuña Anterior de L2',
-        clinical_summary: 'Acuñamiento anterior (~40%) del cuerpo vertebral L2 con cifosis segmentaria focal y muro posterior íntegro.',
+        compression_pct: 45,
+        kyphosis_deg: 14,
+        title: 'Simulación Manual · Compresión Vertebral L2',
+        clinical_summary: 'Simulación manual de acuñamiento anterior vertebral para explicación clínica.',
       };
     }
     if (targetMode === 'xray_sinus') {
@@ -194,10 +203,17 @@ export default function DigitalXrayPanel({
         has_pathology: true,
         pathology_type: 'fracture',
         severity: 'high',
-        target_bones: ['right-zygomatic-bone', 'right-maxilla'],
+        side,
+        target_bones: [`${side}-zygomatic-bone`, `${side}-maxilla`],
         has_hemosinus: true,
-        title: 'Fractura Cigomático-Maxilar Derecha y Hemosinus',
-        clinical_summary: 'Hundimiento focal del complejo cigomático-maxilar derecho y ocupación líquida del seno maxilar derecho.',
+        sinus_state: {
+          right_maxillary: side === 'right' ? 'hemosinus' : 'clear',
+          left_maxillary: side === 'left' ? 'hemosinus' : 'clear',
+          right_frontal: 'clear',
+          left_frontal: 'clear',
+        },
+        title: `Simulación Manual · Complejo Cigomático-Maxilar (${sideLabelFem})`,
+        clinical_summary: `Simulación manual de compromiso facial y ocupación del seno maxilar ${sideLabelMasc.toLowerCase()}.`,
       };
     }
     if (targetMode === 'xray_forearm') {
@@ -205,12 +221,13 @@ export default function DigitalXrayPanel({
         has_pathology: true,
         pathology_type: 'fracture',
         severity: 'high',
-        target_bones: ['right-radius', 'right-ulna'],
+        side,
+        target_bones: [`${side}-radius`, `${side}-ulna`],
         fracture_y_norm: 0.5,
-        displacement_x: 0.15,
-        angulation_deg: 16,
-        title: 'Fractura Diafisaria Completa de Radio y Cúbito (Tercio Medio)',
-        clinical_summary: 'Solución de continuidad cortical transversal/oblicua en tercio medio de radio y cúbito derechos (4 fragmentos).',
+        displacement_x: 0.026,
+        angulation_deg: 8,
+        title: `Simulación Manual · Fractura de Antebrazo (${sideLabelMasc})`,
+        clinical_summary: `Simulación manual de fractura diafisaria de radio y cúbito (${sideLabelMasc.toLowerCase()}).`,
       };
     }
     if (targetMode === 'xray_leg') {
@@ -218,24 +235,40 @@ export default function DigitalXrayPanel({
         has_pathology: true,
         pathology_type: 'fracture',
         severity: 'high',
-        target_bones: ['right-tibia'],
-        has_splinters: true,
-        fracture_y_norm: 0.5,
-        displacement_x: 0.18,
-        angulation_deg: 12,
-        title: 'Fractura Diafisaria Oblicua de Tibia Derecha (Peroné Íntegro)',
-        clinical_summary: 'Trazo oblicuo en tercio medio tibial con desplazamiento lateral y esquirlas; peroné continuo como férula.',
+        side,
+        target_bones: [`${side}-tibia`],
+        has_splinters: false,
+        fracture_y_norm: 0.48,
+        displacement_x: 0.024,
+        displacement_z: -0.024,
+        angulation_deg: 5,
+        title: `Simulación Manual · Fractura de Tibia (${sideLabelFem})`,
+        clinical_summary: `Simulación manual de fractura diafisaria tibial (${sideLabelFem.toLowerCase()}).`,
+      };
+    }
+    if (targetMode === 'xray_abdomen') {
+      return {
+        has_pathology: true,
+        pathology_type: 'ileus',
+        severity: 'high',
+        side: 'midline',
+        bowel_loops_count: 5,
+        has_air_fluid_levels: true,
+        has_valvulae_conniventes: true,
+        title: 'Obstrucción Intestinal / Íleo con Niveles Hidroaéreos',
+        clinical_summary: 'Asas intestinales centrales dilatadas en pila de monedas con niveles hidroaéreos escalonados.',
       };
     }
     return {
       has_pathology: true,
       pathology_type: 'fracture',
       severity: 'high',
-      fracture_y_norm: 0.45,
-      displacement_x: 0.16,
-      angulation_deg: 15,
-      title: 'Fractura Ósea Desplazada (Simulación 3D)',
-      clinical_summary: 'Vista educativa 3D del trazo de fractura y desplazamiento cortical para el paciente.',
+      side,
+      fracture_y_norm: 0.48,
+      displacement_x: 0.05,
+      angulation_deg: 13,
+      title: `Fractura Ósea (${sideLabelFem} · Simulación Manual)`,
+      clinical_summary: 'Vista educativa 3D del trazo de fractura y desplazamiento cortical.',
     };
   };
 
@@ -245,26 +278,30 @@ export default function DigitalXrayPanel({
     setImageName(file.name);
     setAiBlueprint(null);
     setSimulateFracture(false);
+    setAdditionalFindings('');
     try {
       const extracted = await extractMedicalFile(file);
       if (!extracted) return;
       setImagePreview(extracted.imageDataUrl);
       const m = extracted.metadata || {};
       const localBp = m.localBlueprint || null;
+
       if (localBp) {
         setAiBlueprint(localBp);
         if (['xray_forearm', 'xray_leg', 'xray_humerus', 'xray_ankle', 'xray_limb'].includes(localBp.anatomy_mode)) {
           setLimbSubpart(localBp.anatomy_mode);
         }
-        if (localBp.pathology?.has_pathology) {
-          setSimulateFracture(true);
-        }
+        setSimulateFracture(Boolean(localBp.pathology?.has_pathology));
+        if (localBp.laterality) setLaterality(localBp.laterality);
+        if (localBp.pathology?.clinical_summary) setAdditionalFindings(localBp.pathology.clinical_summary);
       }
       if (m.xrayRegionId) {
         const next = XRAY_REGIONS.find((r) => r.id === m.xrayRegionId);
         if (next) {
           setRegionId(next.id);
           setProjection(next.projections[0]);
+          if (!m.kvp) setKvp(String(next.defaultKvp));
+          if (!m.mas) setMas(String(next.defaultMas));
           syncChecklistForPathology(next, Boolean(localBp?.pathology?.has_pathology));
         }
       } else if (localBp?.pathology?.has_pathology) {
@@ -273,7 +310,7 @@ export default function DigitalXrayPanel({
       if (m.kvp) setKvp(String(m.kvp));
       if (m.mas) setMas(String(m.mas));
 
-      // Invocar IA Higea y fusionar sin perder nunca el hallazgo/fractura detectado del PDF
+      // Enviar la imagen real extraída + mediciones píxel a píxel CV + texto completo al agente IA 3D
       setAiReconstructing(true);
       try {
         const aiRes = await clinicalApi.runImaging3DReconstruct({
@@ -282,73 +319,68 @@ export default function DigitalXrayPanel({
           extracted_text: m.rawText || '',
           modality_hint: 'xray',
           image_stats: extracted.imageStats || {},
+          image_data_url: extracted.aiImageDataUrl || extracted.imageDataUrl || null,
+          vision_analysis: extracted.visionAnalysis || null,
         });
         const bp = aiRes?.data;
         if (bp && bp.anatomy_mode) {
-          // Conservar el segmento exacto del PDF (ej. xray_leg para Fractura de Pierna) si el local ya lo detectó con precisión
-          const lockedLocalMode =
-            localBp?.anatomy_mode &&
-            ['xray_leg', 'xray_forearm', 'xray_thorax', 'xray_spine', 'xray_sinus'].includes(localBp.anatomy_mode)
-              ? localBp.anatomy_mode
-              : bp.anatomy_mode;
-
-          const mergedBp = {
+          const finalBp = {
             ...(localBp || {}),
             ...bp,
-            anatomy_mode: lockedLocalMode,
-            anatomy_label:
-              lockedLocalMode === 'xray_leg'
-                ? localBp?.anatomy_label || 'Pierna Derecha (Tibia y Peroné)'
-                : bp.anatomy_label || localBp?.anatomy_label || m.title || 'Estudio Radiográfico',
-            pathology:
-              localBp?.pathology?.has_pathology && !bp.pathology?.has_pathology
-                ? localBp.pathology
-                : {
-                    ...(localBp?.pathology || {}),
-                    ...(bp.pathology || {}),
-                    target_bones:
-                      Array.isArray(localBp?.pathology?.target_bones) && localBp.pathology.target_bones.length
-                        ? localBp.pathology.target_bones
-                        : bp.pathology?.target_bones || [],
-                  },
+            pathology: bp.pathology
+              ? {
+                  ...(localBp?.pathology || {}),
+                  ...bp.pathology,
+                }
+              : localBp?.pathology || null,
           };
-          setAiBlueprint(mergedBp);
-          if (['xray_forearm', 'xray_leg', 'xray_humerus', 'xray_ankle', 'xray_limb'].includes(mergedBp.anatomy_mode)) {
-            setLimbSubpart(mergedBp.anatomy_mode);
+          setAiBlueprint(finalBp);
+          if (['xray_forearm', 'xray_leg', 'xray_humerus', 'xray_ankle', 'xray_limb'].includes(finalBp.anatomy_mode)) {
+            setLimbSubpart(finalBp.anatomy_mode);
           }
-          if (mergedBp.pathology?.has_pathology) {
-            setSimulateFracture(true);
-          }
-          if (mergedBp.xray_region_id) {
-            const matched = XRAY_REGIONS.find((r) => r.id === mergedBp.xray_region_id);
+          setSimulateFracture(Boolean(finalBp.pathology?.has_pathology));
+
+          if (finalBp.xray_region_id) {
+            const matched = XRAY_REGIONS.find((r) => r.id === finalBp.xray_region_id);
             if (matched) {
               setRegionId(matched.id);
-              syncChecklistForPathology(matched, Boolean(mergedBp.pathology?.has_pathology));
+              if (matched.id === 'Abdomen Simple' && /bipedestaci[oó]n|upright|vertical/i.test(m.rawText || '')) {
+                setProjection('Bipedestación + Supino');
+              } else {
+                setProjection(matched.projections[0]);
+              }
+              syncChecklistForPathology(matched, Boolean(finalBp.pathology?.has_pathology));
             }
-          } else if (mergedBp.pathology?.has_pathology) {
-            syncChecklistForPathology(regionObj, true);
+          } else {
+            syncChecklistForPathology(regionObj, Boolean(finalBp.pathology?.has_pathology));
           }
-          if (mergedBp.kvp) setKvp(String(mergedBp.kvp));
-          if (mergedBp.mas) setMas(String(mergedBp.mas));
-          if (mergedBp.laterality) setLaterality(mergedBp.laterality);
-          if (mergedBp.pathology?.clinical_summary) {
-            setAdditionalFindings(mergedBp.pathology.clinical_summary);
+          if (finalBp.kvp) setKvp(String(finalBp.kvp));
+          if (finalBp.mas) setMas(String(finalBp.mas));
+          if (finalBp.laterality) setLaterality(finalBp.laterality);
+          if (finalBp.pathology?.clinical_summary) {
+            setAdditionalFindings(finalBp.pathology.clinical_summary);
           }
+          const srcLabel =
+            finalBp.pathology?.measurements_source === 'vision_llm+cv'
+              ? 'Visión IA + Píxeles CV'
+              : finalBp.pathology?.measurements_source === 'text_llm+cv'
+              ? 'IA + Píxeles CV'
+              : 'Cálculo exacto de píxeles CV';
           setFeedback({
             type: 'success',
-            text: `IA Higea analizó el documento (${mergedBp.anatomy_label}): ${mergedBp.pathology?.title || 'Modelo 3D sincronizado'}.`,
+            text: `${srcLabel} (${finalBp.anatomy_label}): ${finalBp.pathology?.title || 'Modelo 3D sincronizado'}.`,
           });
         } else if (localBp) {
           setFeedback({
             type: 'success',
-            text: `Estudio cargado (${localBp.anatomy_label}): ${localBp.pathology?.title || 'Modelo 3D sincronizado'}.`,
+            text: `Cálculo de píxeles completado (${localBp.anatomy_label}): ${localBp.pathology?.title || 'Modelo 3D sincronizado'}.`,
           });
         }
       } catch {
         if (extracted.isPdf) {
           setFeedback({
             type: 'success',
-            text: `PDF de Rayos X cargado (${localBp?.anatomy_label || 'Estudio'}): ${localBp?.pathology?.title || 'Modelo 3D sincronizado'}.`,
+            text: `PDF analizado por píxeles (${localBp?.anatomy_label || 'Estudio'}): ${localBp?.pathology?.title || 'Modelo 3D sincronizado'}.`,
           });
         }
       } finally {
@@ -376,10 +408,29 @@ export default function DigitalXrayPanel({
       .filter(Boolean)
       .join(' ');
 
+    const resolvedMode =
+      aiBlueprint?.anatomy_mode ||
+      (regionId === 'Extremidades / Traumatología' ? limbSubpart : mapXrayRegionTo3DMode(regionId));
+    const activePathology = simulateFracture
+      ? aiBlueprint?.pathology || buildRegionDefaultPathology(resolvedMode, laterality)
+      : null;
+    const savedBlueprint = {
+      ...(aiBlueprint || {}),
+      anatomy_mode: resolvedMode,
+      anatomy_label: aiBlueprint?.anatomy_label || `Radiografía Digital — ${regionObj.id}`,
+      xray_region_id: regionObj.id,
+      laterality,
+      pathology: activePathology,
+    };
+    const assignedPatient = patients.find((p) => Number(p.id) === pid);
+    const patientDisplayName = assignedPatient?.user?.full_name || `Paciente #${pid}`;
+
     const payload = {
       patient_id: pid,
       modality: 'xray',
-      title: `Rayos X Digital · ${regionObj.id} (${projection})`,
+      title: activePathology?.title
+        ? `Rayos X Digital · ${regionObj.id} — ${activePathology.title}`
+        : `Rayos X Digital · ${regionObj.id} (${projection})`,
       summary: summaryText,
       image_url: imagePreview || undefined,
       metadata: {
@@ -391,8 +442,11 @@ export default function DigitalXrayPanel({
         mas: Number(mas) || null,
         checklist: activeFindings,
         clinical_indication: summaryText,
-        anatomy_mode: aiBlueprint?.anatomy_mode || (regionId === 'Extremidades / Traumatología' ? limbSubpart : mapXrayRegionTo3DMode(regionId)),
-        pathology: simulateFracture ? aiBlueprint?.pathology || null : null,
+        anatomy_mode: resolvedMode,
+        pathology: activePathology,
+        ai_blueprint: savedBlueprint,
+        has_3d_model: true,
+        saved_3d_at: new Date().toISOString(),
         image_data_url: imagePreview || undefined,
       },
     };
@@ -412,14 +466,14 @@ export default function DigitalXrayPanel({
         });
         setFeedback({
           type: 'success',
-          text: 'Placa digital archivada y pre-informe radiológico enviado a Firma Médica.',
+          text: `Placa digital y modelo 3D guardados en ${patientDisplayName}; pre-informe estructurado IA enviado a Firma Médica.`,
         });
         if (onRefresh) await onRefresh(true);
         if (onNavigate) onNavigate('validation');
       } else {
         setFeedback({
           type: 'success',
-          text: 'Placa de Rayos X Digital archivada correctamente.',
+          text: `Placa digital y modelo 3D guardados correctamente en el expediente de ${patientDisplayName}.`,
         });
         if (onRefresh) await onRefresh(true);
       }
@@ -592,40 +646,38 @@ export default function DigitalXrayPanel({
           )}
         </div>
 
-        {regionId !== 'Abdomen Simple' && (
-          <button
-            type="button"
-            onClick={() => {
-              const targetMode =
-                regionId === 'Extremidades / Traumatología' ? limbSubpart : mapXrayRegionTo3DMode(regionId);
-              const nextFx = !simulateFracture;
-              setSimulateFracture(nextFx);
-              syncChecklistForPathology(regionObj, nextFx);
-              setAiBlueprint((prev) => ({
-                ...(prev || {}),
-                anatomy_mode: prev?.anatomy_mode || targetMode,
-                anatomy_label: prev?.anatomy_label || regionObj.id,
-                pathology: nextFx
-                  ? prev?.pathology?.has_pathology
-                    ? prev.pathology
-                    : buildRegionDefaultPathology(targetMode)
-                  : { has_pathology: false, pathology_type: 'normal', severity: 'normal' },
-              }));
-            }}
-            style={{
-              padding: '6px 13px',
-              borderRadius: '10px',
-              border: simulateFracture ? '1px solid #E11D48' : '1px solid #CBD5E1',
-              background: simulateFracture ? '#FFF1F2' : '#FFFFFF',
-              color: simulateFracture ? '#BE123C' : '#334155',
-              fontSize: '0.76rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            {simulateFracture ? 'Fractura / Lesión Activa en 3D' : 'Activar Simulación de Fractura 3D'}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            const targetMode =
+              regionId === 'Extremidades / Traumatología' ? limbSubpart : mapXrayRegionTo3DMode(regionId);
+            const nextFx = !simulateFracture;
+            setSimulateFracture(nextFx);
+            syncChecklistForPathology(regionObj, nextFx);
+            setAiBlueprint((prev) => ({
+              ...(prev || {}),
+              anatomy_mode: prev?.anatomy_mode || targetMode,
+              anatomy_label: prev?.anatomy_label || regionObj.id,
+              pathology: nextFx
+                ? prev?.pathology?.has_pathology
+                  ? prev.pathology
+                  : buildRegionDefaultPathology(targetMode)
+                : { has_pathology: false, pathology_type: 'normal', severity: 'normal' },
+            }));
+          }}
+          style={{
+            padding: '6px 13px',
+            borderRadius: '10px',
+            border: simulateFracture ? '1px solid #E11D48' : '1px solid #CBD5E1',
+            background: simulateFracture ? '#FFF1F2' : '#FFFFFF',
+            color: simulateFracture ? '#BE123C' : '#334155',
+            fontSize: '0.76rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          {simulateFracture ? 'Patología / Lesión Activa en 3D' : 'Activar Simulación Patológica 3D'}
+        </button>
       </div>
 
       {/* Live 3D Radiographic Studio Viewport */}
@@ -692,7 +744,50 @@ export default function DigitalXrayPanel({
               <label style={{ fontSize: '0.76rem', fontWeight: 700, color: '#334155' }}>Lateralidad</label>
               <select
                 value={laterality}
-                onChange={(e) => setLaterality(e.target.value)}
+                onChange={(e) => {
+                  const nextLat = e.target.value;
+                  setLaterality(nextLat);
+                  const nextSide = nextLat === 'Izquierda' ? 'left' : nextLat === 'Derecha' ? 'right' : 'bilateral';
+                  setAiBlueprint((prev) => {
+                    if (!prev?.pathology) return prev;
+                    const swapPrefix = (b) => {
+                      if (nextSide === 'bilateral') return b;
+                      return String(b).replace(/^(left|right)-/, `${nextSide}-`);
+                    };
+                    const prevBones = Array.isArray(prev.pathology.target_bones) ? prev.pathology.target_bones : [];
+                    const nextBones = Array.from(new Set(prevBones.map(swapPrefix)));
+                    const prevFx = Array.isArray(prev.pathology.bone_fractures) ? prev.pathology.bone_fractures : [];
+                    const nextFx = prevFx.map((f) => ({ ...f, bone: swapPrefix(f.bone) }));
+                    const nextSinus = prev.pathology.sinus_state
+                      ? {
+                          ...prev.pathology.sinus_state,
+                          right_maxillary:
+                            nextSide === 'right' || nextSide === 'bilateral'
+                              ? prev.pathology.sinus_state.right_maxillary !== 'clear'
+                                ? prev.pathology.sinus_state.right_maxillary
+                                : prev.pathology.sinus_state.left_maxillary
+                              : 'clear',
+                          left_maxillary:
+                            nextSide === 'left' || nextSide === 'bilateral'
+                              ? prev.pathology.sinus_state.left_maxillary !== 'clear'
+                                ? prev.pathology.sinus_state.left_maxillary
+                                : prev.pathology.sinus_state.right_maxillary
+                              : 'clear',
+                        }
+                      : undefined;
+                    return {
+                      ...prev,
+                      laterality: nextLat,
+                      pathology: {
+                        ...prev.pathology,
+                        side: nextSide,
+                        target_bones: nextBones,
+                        bone_fractures: nextFx,
+                        ...(nextSinus ? { sinus_state: nextSinus } : {}),
+                      },
+                    };
+                  });
+                }}
                 style={{ padding: '9px 10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '0.83rem' }}
               >
                 <option value="Bilateral / No aplica">Bilateral / No aplica</option>

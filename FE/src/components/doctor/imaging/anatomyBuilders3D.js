@@ -1633,17 +1633,67 @@ export function buildRealisticAbdomenKub(root, mats) {
 /**
  * 9. DOPPLER VASCULAR 3D (Cordón umbilical helicoidal con 2 arterias + 1 vena y onda espectral 3D)
  */
-export function buildRealisticDoppler(root, { vps = 52, vfd = 21, ir = 0.6 }) {
+/**
+ * Construye un tubo vascular con radio variable para mostrar vasoconstricción luminal focal real.
+ */
+function buildVariableRadiusVessel(curve, tubularSegments, baseRadius, radialSegments, radiusFn) {
+  const frames = curve.computeFrenetFrames(tubularSegments, false);
+  const positions = [];
+  const indices = [];
+  const p = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  for (let i = 0; i <= tubularSegments; i++) {
+    const u = i / tubularSegments;
+    curve.getPointAt(u, p);
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+    const r = radiusFn(u, baseRadius);
+
+    for (let j = 0; j <= radialSegments; j++) {
+      const v = (j / radialSegments) * Math.PI * 2;
+      const sin = Math.sin(v);
+      const cos = -Math.cos(v);
+      n.x = cos * N.x + sin * B.x;
+      n.y = cos * N.y + sin * B.y;
+      n.z = cos * N.z + sin * B.z;
+      n.normalize();
+      positions.push(p.x + r * n.x, p.y + r * n.y, p.z + r * n.z);
+    }
+  }
+
+  const stride = radialSegments + 1;
+  for (let i = 1; i <= tubularSegments; i++) {
+    for (let j = 1; j <= radialSegments; j++) {
+      const a = stride * (i - 1) + (j - 1);
+      const b = stride * i + (j - 1);
+      const c = stride * i + j;
+      const d = stride * (i - 1) + j;
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function buildRealisticDoppler(root, { vps = 52, vfd = 21, ir = 0.6, pathology = null }) {
   const hotspots = [];
-  const highRes = Number(ir) > 0.75;
+  const pulses = [];
+  const effectiveIr = Number(pathology?.ir ?? ir) || 0.6;
+  const highRes = effectiveIr >= 0.75 || Boolean(pathology?.has_vasoconstriction || pathology?.has_aedf_redf);
+  const hasReversal = effectiveIr >= 0.82 || Boolean(pathology?.has_aedf_redf) || Number(vfd) <= 0;
 
   const makeHelixCurve = (phase, radius, turns = 2.2) => {
     const pts = [];
-    for (let i = 0; i <= 40; i++) {
-      const u = i / 40;
+    for (let i = 0; i <= 44; i++) {
+      const u = i / 44;
       const x = -2.0 + u * 4.0;
       const a = u * Math.PI * 2 * turns + phase;
-      pts.push(new THREE.Vector3(x, Math.sin(a) * radius + 0.3, Math.cos(a) * radius));
+      pts.push(new THREE.Vector3(x, Math.sin(a) * radius + 0.34, Math.cos(a) * radius));
     }
     return new THREE.CatmullRomCurve3(pts);
   };
@@ -1652,91 +1702,154 @@ export function buildRealisticDoppler(root, { vps = 52, vfd = 21, ir = 0.6 }) {
   const arteryCurve2 = makeHelixCurve(Math.PI, 0.28);
   const veinCurve = makeHelixCurve(Math.PI * 0.5, 0.08, 1.2);
 
+  // Vaina de gelatina de Wharton translúcida
   const sheathCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-2.05, 0.3, 0),
-    new THREE.Vector3(0, 0.3, 0),
-    new THREE.Vector3(2.05, 0.3, 0),
+    new THREE.Vector3(-2.05, 0.34, 0),
+    new THREE.Vector3(0, 0.34, 0),
+    new THREE.Vector3(2.05, 0.34, 0),
   ]);
   root.add(
     new THREE.Mesh(
       new THREE.TubeGeometry(sheathCurve, 32, 0.56, 24, false),
-      createXrayFresnelMaterial({ edgeColor: 0xfda4af, coreColor: 0x1e1b2e, opacity: 0.22, power: 2.5 })
+      createXrayFresnelMaterial({ edgeColor: 0xfda4af, coreColor: 0x1e1b2e, opacity: 0.2, power: 2.5 })
     )
   );
 
   const arteryWallMat = createXrayFresnelMaterial({
     edgeColor: highRes ? 0xfb7185 : 0xf43f5e,
-    coreColor: 0x4c0519,
-    opacity: 0.48,
-    power: 1.9,
+    coreColor: highRes ? 0x7f1d1d : 0x4c0519,
+    opacity: highRes ? 0.58 : 0.48,
+    power: 1.85,
   });
   const veinWallMat = createXrayFresnelMaterial({
     edgeColor: 0x38bdf8,
     coreColor: 0x0c4a6e,
-    opacity: 0.5,
+    opacity: 0.48,
     power: 1.9,
   });
 
-  const aRad = highRes ? 0.11 : 0.135;
-  const art1 = new THREE.Mesh(new THREE.TubeGeometry(arteryCurve1, 64, aRad, 16, false), arteryWallMat);
+  // Vasoconstricción luminal focal (~44% reducción de calibre en el segmento central cuando IR >= 0.75!)
+  const radiusProfile = (u, base) => {
+    if (!highRes) return base;
+    const pinch = Math.exp(-Math.pow((u - 0.5) / 0.14, 2));
+    return base * (1 - pinch * 0.46);
+  };
+
+  const aRad = highRes ? 0.125 : 0.138;
+  const art1 = new THREE.Mesh(buildVariableRadiusVessel(arteryCurve1, 72, aRad, 18, radiusProfile), arteryWallMat);
   art1.userData = {
     hotspotId: 'umbilical_artery',
-    label: 'Arterias Umbilicales (Flujo Pulsátil Rojo)',
-    detail: `VPS ${vps} cm/s · VFD ${vfd} cm/s · IR ${ir ?? '—'}`,
+    label: highRes
+      ? `Arteria Umbilical · Vasoconstricción Focal (IR ${effectiveIr.toFixed(2)})`
+      : 'Arterias Umbilicales (Flujo Pulsátil Conservado)',
+    detail: highRes
+      ? `Alta impedancia distal con mosaico turbulento y flujo telediastólico ${hasReversal ? 'ausente/reverso (AEDF/REDF)' : 'reducido'}.`
+      : `VPS ${vps} cm/s · VFD ${vfd} cm/s · IR ${effectiveIr.toFixed(2)}`,
   };
   root.add(art1);
   hotspots.push(art1);
-  root.add(new THREE.Mesh(new THREE.TubeGeometry(arteryCurve2, 64, aRad, 16, false), arteryWallMat));
+  root.add(new THREE.Mesh(buildVariableRadiusVessel(arteryCurve2, 72, aRad, 18, radiusProfile), arteryWallMat));
 
-  const vein = new THREE.Mesh(new THREE.TubeGeometry(veinCurve, 56, 0.19, 18, false), veinWallMat);
+  const vein = new THREE.Mesh(new THREE.TubeGeometry(veinCurve, 56, 0.185, 18, false), veinWallMat);
   vein.userData = {
     hotspotId: 'umbilical_vein',
     label: 'Vena Umbilical Central (Flujo Venoso Azul)',
-    detail: 'Llenado laminar continuo bidireccional sin turbulencia',
+    detail: 'Retorno venoso central continuo.',
   };
   root.add(vein);
   hotspots.push(vein);
 
+  // Collar de vasoconstricción y turbulencia focal en el centro del vaso cuando hay alta resistencia
+  if (highRes) {
+    const collar = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.022, 12, 36),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.9 })
+    );
+    collar.rotation.y = Math.PI / 2;
+    collar.position.set(0, 0.34, 0);
+    collar.userData = {
+      hotspotId: 'doppler_stenosis',
+      label: 'Zona de Vasoconstricción Luminal y Aliasing Turbulento',
+      detail: `IR ${effectiveIr.toFixed(2)} patológico con alta impedancia placentaria y flujo telediastólico ${hasReversal ? 'ausente/reverso' : 'muy disminuido'}.`,
+    };
+    root.add(collar);
+    hotspots.push(collar);
+    pulses.push(collar);
+  }
+
   const flowParticles = [];
-  const geo = new THREE.CapsuleGeometry(0.026, 0.09, 4, 8);
+  const geo = new THREE.CapsuleGeometry(0.026, 0.088, 4, 8);
   geo.rotateZ(Math.PI / 2);
   const redMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
   const amberMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  const cyanMosaicMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
   const blueMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
 
-  for (let i = 0; i < 150; i++) {
+  const particleCount = highRes ? 190 : 150;
+  for (let i = 0; i < particleCount; i++) {
     const ch = i % 3;
     const isVein = ch === 2;
     const curve = ch === 0 ? arteryCurve1 : ch === 1 ? arteryCurve2 : veinCurve;
-    const mesh = new THREE.Mesh(geo, isVein ? blueMat : i % 5 === 0 ? amberMat : redMat);
+    // En alta resistencia, agregar mosaico turbulento multicolor (rojo/amarillo/cian) dentro de la arteria
+    const mat = isVein
+      ? blueMat
+      : highRes && i % 4 === 0
+      ? amberMat
+      : highRes && i % 7 === 0
+      ? cyanMosaicMat
+      : redMat;
+    const mesh = new THREE.Mesh(geo, mat);
     root.add(mesh);
     flowParticles.push({
       mesh,
       curve,
       t: Math.random(),
       dir: isVein ? -1 : 1,
-      speed: (isVein ? 0.16 : 0.24) * Math.max(0.55, Math.min(2.1, (Number(vps) || 52) / 52)),
+      speed: (isVein ? 0.15 : highRes ? 0.32 : 0.24) * Math.max(0.55, Math.min(2.1, (Number(vps) || 45) / 48)),
       pulsatile: !isVein,
+      hasReversal: !isVein && hasReversal,
     });
   }
 
+  // Línea base de velocidad 0 cm/s para el espectro Doppler 3D
+  const baseLineY = -0.92;
+  root.add(
+    new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-2.05, baseLineY, 0.2),
+        new THREE.Vector3(2.05, baseLineY, 0.2),
+      ]),
+      new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.55 })
+    )
+  );
+
+  // Curva espectral Doppler 3D: picos sistólicos estrechos + caída bajo la línea base (REDF) cuando IR >= 0.82!
   const wavePts = [];
-  for (let i = 0; i < 84; i++) {
-    const u = i / 83;
+  for (let i = 0; i < 120; i++) {
+    const u = i / 119;
     const x = -2.0 + u * 4.0;
-    const phase = (u * 3.5) % 1;
-    const sys = Math.exp(-Math.pow((phase - 0.18) / 0.09, 2)) * 0.62;
-    const dias = Math.max(0.06, (1 - Math.min(0.92, Number(ir) || 0.6)) * 0.42) * (1 - phase * 0.45);
-    wavePts.push(new THREE.Vector3(x, -1.06 + sys + dias, 0.2));
+    const phase = (u * 3.8) % 1;
+    let yOffset = 0;
+    if (hasReversal) {
+      // Pico sistólico estrecho alto + caída abrupta y reflujo telediastólico negativo bajo línea base (REDF)
+      const sys = Math.exp(-Math.pow((phase - 0.14) / 0.055, 2)) * 0.68;
+      const rev = phase > 0.32 && phase < 0.88 ? -Math.sin(((phase - 0.32) / 0.56) * Math.PI) * 0.24 : 0;
+      yOffset = sys + rev;
+    } else {
+      const sys = Math.exp(-Math.pow((phase - 0.18) / 0.09, 2)) * 0.6;
+      const dias = Math.max(0.05, (1 - Math.min(0.92, effectiveIr)) * 0.42) * (1 - phase * 0.45);
+      yOffset = sys + dias;
+    }
+    wavePts.push(new THREE.Vector3(x, baseLineY + yOffset, 0.2));
   }
   root.add(
     new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(wavePts),
-      new THREE.LineBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0.92 })
+      new THREE.LineBasicMaterial({ color: hasReversal ? 0xfb7185 : 0x5eead4, transparent: true, opacity: 0.95 })
     )
   );
 
-  return { hotspots, flowParticles, highRes };
+  return { hotspots, pulses, flowParticles, highRes, hasReversal };
 }
 
 /**

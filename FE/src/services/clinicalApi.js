@@ -219,13 +219,15 @@ export const clinicalApi = {
       })
     ),
 
-  // Agente IA de Reconstrucción Volumétrica 3D para Imágenes Médicas
+  // Agente IA de Reconstrucción Volumétrica 3D para Imágenes Médicas (Multimodal + Visión CV)
   runImaging3DReconstruct: async ({
     patient_id = null,
     filename = '',
     extracted_text = '',
     modality_hint = '',
     image_stats = {},
+    image_data_url = null,
+    vision_analysis = null,
   }) =>
     unwrapAgentResponse(
       await apiRequest('/agents/imaging-3d-reconstruct', {
@@ -236,6 +238,32 @@ export const clinicalApi = {
           extracted_text: extracted_text || undefined,
           modality_hint: modality_hint || undefined,
           image_stats,
+          image_data_url: image_data_url || undefined,
+          vision_analysis: vision_analysis || undefined,
+        },
+      })
+    ),
+
+  // Agente IA de Comparación Longitudinal 3D (Fractura Inicial vs. Yeso / Recuperación)
+  runImagingLongitudinalCompare: async ({ baseline_study_id, followup_study_id, clinical_notes = '' }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/imaging-longitudinal-compare', {
+        method: 'POST',
+        body: {
+          baseline_study_id: Number(baseline_study_id),
+          followup_study_id: Number(followup_study_id),
+          clinical_notes: clinical_notes || undefined,
+        },
+      })
+    ),
+  // Agente IA Simulador de Recuperación 3D (calcula tiempo, fases y modelo 3D recuperado para cualquier estudio)
+  runImagingRecoverySimulator: async ({ study_id, clinical_notes = '' }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/imaging-recovery-simulator', {
+        method: 'POST',
+        body: {
+          study_id: Number(study_id),
+          clinical_notes: clinical_notes || undefined,
         },
       })
     ),

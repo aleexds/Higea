@@ -18,7 +18,13 @@ REGLAS CLÍNICAS ESTRICTAS DE PRIVACIDAD Y ESPECIALIDAD:
 7. Responde EXCLUSIVAMENTE con un objeto JSON válido (sin markdown extra) con las claves exactas solicitadas.`;
 
 function isOtherMedicalBranchText(text) {
-  return /tor[aá]cic|pulmon|n[oó]dulo|cardio|renal|hemograma|lip[ií]dic|metab[oó]lic|abdomen|cerebral|hep[aá]tic|gastro|tiroid|neumolog|nefrolog|ecograf[ií]a abdominal|radiograf[ií]a de t[oó]rax|contraste yodado/i.test(
+  return /tor[aá]cic|pulmon|n[oó]dulo|cardio|renal|hemograma|lip[ií]dic|metab[oó]lic|abdomen|cerebral|hep[aá]tic|gastro|tiroid|neumolog|nefrolog|ecograf[ií]a|radiograf[ií]a\s+(?:de\s+t[oó]rax|digital)|contraste\s+yodado|ultrasonido|obst[eé]tric|doppler|aedf|redf|tibia|peron[eé]|antebrazo|c[uú]bito|pierna|columna\s+(?:lumbar|cervical|tor[aá]cica)|vertebr|\bl[1-5]\b|costal|costilla|senos\s+paranasales|hemosinus|cigom[aá]tic|colelitiasis|ves[ií]cula|lito\s+vesicular|[ií]leo|hidroa[eé]reo|quiste\s+(?:hep[aá]tic|renal|cortical)|hepatorrenal|rayos\s*x|tomograf[ií]a|\btac\b|im[aá]genes\s+m[eé]dicas|traumatolog|extremidades|f[eé]mur|h[uú]mero|rodilla|tobillo|pelvis|creatinina|hba1c/i.test(
+    String(text || '')
+  );
+}
+
+function isDentalSpecificText(text) {
+  return /odont|ortodon|caries|\bfdi\b|pieza\s*#|endodon|periodon|gingiv|bruxismo|maloclus|oclusi[oó]n\s+(?:dental|clase)|intraoral|alineador|molar(?:es)?\b|incisivo|premolar|coronas?\s+zirconio|esc[aá]ner\s+dental|\bdental(?:es)?\b|panor[aá]mica\s+dental|ortopantomograf|cefalometr|arcada\s+(?:dental|dentaria|superior|inferior)|sonrisa|sill[oó]n\s+dental|brackets|rehabilitaci[oó]n\s+oral|destartraje|profilaxis\s+(?:dental|oral|bucal)|pr[oó]tesis\s+dental/i.test(
     String(text || '')
   );
 }
@@ -26,6 +32,22 @@ function isOtherMedicalBranchText(text) {
 function isDentalAreaName(area) {
   return /ortodon|odont|periodon|endodon|maxilo|dental|rehabilitaci[oó]n oral/i.test(String(area || ''));
 }
+
+function isImagingAreaName(area) {
+  return /im[aá]genes|radiolog|ultrasonid|rayos\s*x|doppler/i.test(String(area || ''));
+}
+
+const IMAGING_DOCTOR_SYSTEM_PROMPT = `Eres el Especialista Clínico en Imágenes Médicas y Radiología Diagnóstica de Higea Costa Rica.
+Tu alcance es ESTRICTAMENTE de Imágenes Médicas: Rayos X Digitales, Ultrasonido General, Doppler Vascular, Tomografía Axial Computarizada (TAC) y seguridad en adquisición diagnóstica (protección radiológica, uso de medios de contraste, nefroprotección, alergias a contrastes y seguimiento imagenológico).
+
+REGLAS CLÍNICAS ESTRICTAS DE PRIVACIDAD Y ESPECIALIDAD:
+1. Trabaja EXCLUSIVAMENTE dentro del ámbito de Imágenes Médicas / Radiología / Ultrasonido / TAC. PROHIBIDO mencionar, inferir u opinar sobre odontología, ortodoncia, dientes, piezas FDI, caries, sillón dental o rehabilitación oral.
+2. Utiliza las alergias, condiciones sistémicas y medicamentos activos del paciente ÚNICAMENTE para evaluar seguridad en estudios de imágenes (medios de contraste yodados/gadolinio, función renal, metformina, posicionamiento y seguimiento radiológico/ecográfico).
+3. NUNCA inventes alergias, diagnósticos ni medicamentos que no figuren en el expediente proporcionado.
+4. Si un campo indica "Ninguna registrada" / "Sin medicación activa", indícalo brevemente sin generar alertas falsas.
+5. En "specialist_recommendations", incluye únicamente recomendaciones pertinentes a Imágenes Médicas y correlación con el médico tratante (Radiología, Ultrasonografía, Doppler Vascular, Seguridad de Contraste).
+6. Redacta en español clínico claro y profesional de Costa Rica.
+7. Responde EXCLUSIVAMENTE con un objeto JSON válido (sin markdown extra) con las claves exactas solicitadas.`;
 
 const MULTIDISCIPLINARY_DOCTOR_SYSTEM_PROMPT = `Eres el Agente Médico Especialista de Higea Costa Rica.
 Posees entrenamiento clínico avanzado en TODAS las áreas de la medicina y la odontología:
@@ -75,31 +97,41 @@ function calcAgeYears(dateOfBirth) {
 /**
  * Carga el expediente completo del paciente desde MySQL para alimentar al agente especialista DeepSeek.
  */
-async function loadFullPatientDossier(patientId) {
+async function loadFullPatientDossier(patientId, { callerScope = 'general' } = {}) {
+  const includeDental = callerScope !== 'imaging';
   const patient = await db.Patient.findByPk(patientId, {
     include: [
       { model: db.User, as: 'user', attributes: ['id', 'full_name', 'cedula', 'phone', 'email'] },
       { model: db.Medication, as: 'medications', where: { status: 'active' }, required: false },
-      { model: db.DentalRecord, as: 'dentalRecord', required: false },
+      ...(includeDental ? [{ model: db.DentalRecord, as: 'dentalRecord', required: false }] : []),
     ],
   });
   if (!patient) {
     throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
   }
 
-  const [recentReports, recentAppointments] = await Promise.all([
+  const [recentReports, recentAppointments, recentStudies] = await Promise.all([
     db.DiagnosticReport.findAll({
       where: { patient_id: patient.id },
+      include: [{ model: db.DiagnosticStudy, as: 'study', attributes: ['id', 'modality', 'title', 'metadata'], required: false }],
       order: [['created_at', 'DESC']],
-      limit: 5,
+      limit: 8,
       attributes: ['id', 'findings', 'conclusion', 'priority', 'status', 'created_at'],
     }).catch(() => []),
     db.Appointment.findAll({
       where: { patient_id: patient.id },
       order: [['scheduled_at', 'DESC']],
-      limit: 4,
-      attributes: ['id', 'reason', 'modality', 'status', 'scheduled_at', 'preparation_notes'],
+      limit: 6,
+      attributes: ['id', 'reason', 'medical_area', 'modality', 'status', 'scheduled_at', 'preparation_notes'],
     }).catch(() => []),
+    callerScope === 'imaging'
+      ? db.DiagnosticStudy.findAll({
+          where: { patient_id: patient.id },
+          order: [['performed_at', 'DESC']],
+          limit: 6,
+          attributes: ['id', 'modality', 'title', 'status', 'metadata', 'performed_at'],
+        }).catch(() => [])
+      : Promise.resolve([]),
   ]);
 
   const activeMedications = (patient.medications || []).map((m) => ({
@@ -110,7 +142,7 @@ async function loadFullPatientDossier(patientId) {
     food_warnings: m.food_warnings || '',
   }));
 
-  const savedTeeth = Array.isArray(patient.dentalRecord?.teeth_json) ? patient.dentalRecord.teeth_json : [];
+  const savedTeeth = includeDental && Array.isArray(patient.dentalRecord?.teeth_json) ? patient.dentalRecord.teeth_json : [];
   const isWisdom = (fdi) => [18, 28, 38, 48].includes(Number(fdi));
   const dentalFindingsFromRecord = savedTeeth
     .filter((t) => t && t.status && t.status !== 'healthy' && !(isWisdom(t.fdi) && (t.present === false || t.status === 'missing')))
@@ -121,6 +153,23 @@ async function loadFullPatientDossier(patientId) {
       present: t.present !== false,
       cavity_surface: t.cavity_surface || null,
       diagnosis: t.diagnosis || '',
+    }));
+
+  const imagingStudiesSummary = (recentStudies || [])
+    .filter(
+      (s) =>
+        ['xray', 'ultrasound', 'ct', 'mri'].includes(s.modality) &&
+        s.metadata?.source !== 'dental' &&
+        !isDentalSpecificText(`${s.title || ''} ${s.metadata?.submodality || ''}`)
+    )
+    .map((s) => ({
+      id: s.id,
+      modality: s.modality,
+      title: s.title,
+      status: s.status,
+      anatomy_mode: s.metadata?.anatomy_mode || null,
+      pathology_title: s.metadata?.pathology?.title || s.metadata?.ai_blueprint?.pathology?.title || null,
+      pathology_summary: s.metadata?.pathology?.clinical_summary || null,
     }));
 
   const genderMap = { M: 'Masculino', F: 'Femenino', other: 'Otro', unspecified: 'No especificado' };
@@ -145,23 +194,30 @@ async function loadFullPatientDossier(patientId) {
       insurance_info: patient.insurance_info || 'No especificado',
       emergency_contact: patient.emergency_contact || 'No registrado',
       active_medications: activeMedications,
-      dental_summary: patient.dentalRecord
-        ? {
-            oral_health_score: patient.dentalRecord.oral_health_score,
-            occlusion_class: patient.dentalRecord.occlusion_class,
-            ai_summary: patient.dentalRecord.ai_summary,
-            flagged_teeth: dentalFindingsFromRecord,
-          }
-        : null,
+      dental_summary:
+        includeDental && patient.dentalRecord
+          ? {
+              oral_health_score: patient.dentalRecord.oral_health_score,
+              occlusion_class: patient.dentalRecord.occlusion_class,
+              ai_summary: patient.dentalRecord.ai_summary,
+              flagged_teeth: dentalFindingsFromRecord,
+            }
+          : null,
+      imaging_studies: imagingStudiesSummary,
       recent_reports: recentReports.map((r) => ({
         id: r.id,
         status: r.status,
         priority: r.priority,
+        study_modality: r.study?.modality || null,
+        study_title: r.study?.title || null,
+        study_has_imaging_3d: Boolean(r.study?.metadata?.anatomy_mode || r.study?.metadata?.has_3d_model),
+        study_is_dental: r.study?.metadata?.source === 'dental',
         findings: r.findings ? String(r.findings).slice(0, 260) : null,
         conclusion: r.conclusion ? String(r.conclusion).slice(0, 220) : null,
       })),
       recent_appointments: recentAppointments.map((a) => ({
         reason: a.reason,
+        medical_area: a.medical_area || null,
         status: a.status,
         scheduled_at: a.scheduled_at,
       })),
@@ -255,15 +311,26 @@ async function generatePersonalizedClinicalAdvice({
   fallbackPrecautions = [],
   fallbackPatientExplanation = '',
   dentalOnly = null,
+  callerScope = null,
 }) {
-  const { patient, dossier } = await loadFullPatientDossier(patientId);
-  const isDentalScope =
-    dentalOnly !== null
-      ? Boolean(dentalOnly)
-      : /odontolog|ortodon|dent|periodon|endodon|rehabilitaci[oó]n oral/i.test(specialtyFocus || '');
+  const effectiveScope =
+    callerScope ||
+    (dentalOnly === true
+      ? 'dental'
+      : /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(specialtyFocus || '')
+        ? 'imaging'
+        : /odontolog|ortodon|dent|periodon|endodon|rehabilitaci[oó]n oral/i.test(specialtyFocus || '')
+          ? 'dental'
+          : 'general');
 
-  const normalizedTeeth =
-    Array.isArray(teethFindings) && teethFindings.length > 0
+  const isDentalScope = effectiveScope === 'dental';
+  const isImagingScope = effectiveScope === 'imaging';
+
+  const { patient, dossier } = await loadFullPatientDossier(patientId, { callerScope: effectiveScope });
+
+  const normalizedTeeth = isImagingScope
+    ? []
+    : Array.isArray(teethFindings) && teethFindings.length > 0
       ? teethFindings.map((t) => ({
           fdi: t.fdi,
           name: t.name || `Pieza #${t.fdi}`,
@@ -273,54 +340,127 @@ async function generatePersonalizedClinicalAdvice({
         }))
       : dossier.dental_summary?.flagged_teeth || [];
 
-  const proceduresList =
-    Array.isArray(plannedProcedures) && plannedProcedures.length > 0
+  const proceduresList = isImagingScope
+    ? []
+    : Array.isArray(plannedProcedures) && plannedProcedures.length > 0
       ? plannedProcedures
       : phases.flatMap((p) => (p.items || []).map((i) => `${i.fdi ? `#${i.fdi} ` : ''}${i.procedure}`));
 
   const scopedAreas = isDentalScope
     ? dossier.assigned_areas.filter(isDentalAreaName)
-    : dossier.assigned_areas;
+    : isImagingScope
+      ? dossier.assigned_areas.filter(isImagingAreaName)
+      : dossier.assigned_areas;
 
   const scopedReports = isDentalScope
-    ? dossier.recent_reports.filter((r) => !isOtherMedicalBranchText(`${r.findings || ''} ${r.conclusion || ''}`))
-    : dossier.recent_reports;
+    ? dossier.recent_reports.filter(
+        (r) =>
+          !r.study_has_imaging_3d &&
+          !['ultrasound', 'ct', 'mri', 'lab_panel'].includes(r.study_modality) &&
+          !isOtherMedicalBranchText(`${r.study_title || ''} ${r.findings || ''} ${r.conclusion || ''}`)
+      )
+    : isImagingScope
+      ? dossier.recent_reports.filter(
+          (r) =>
+            !r.study_is_dental &&
+            r.study_modality !== 'lab_panel' &&
+            !isDentalSpecificText(`${r.study_title || ''} ${r.findings || ''} ${r.conclusion || ''}`)
+        )
+      : dossier.recent_reports;
 
   const scopedAppointments = isDentalScope
-    ? dossier.recent_appointments.filter((a) => !isOtherMedicalBranchText(a.reason))
-    : dossier.recent_appointments;
+    ? dossier.recent_appointments.filter(
+        (a) =>
+          (!a.medical_area || isDentalAreaName(a.medical_area)) &&
+          !isOtherMedicalBranchText(a.reason)
+      )
+    : isImagingScope
+      ? dossier.recent_appointments.filter(
+          (a) =>
+            (!a.medical_area || isImagingAreaName(a.medical_area)) &&
+            !isDentalSpecificText(a.reason)
+        )
+      : dossier.recent_appointments;
+
+  const scopedDossier = {
+    ...dossier,
+    assigned_areas: scopedAreas,
+    dental_summary: isImagingScope ? null : dossier.dental_summary,
+    imaging_studies: isDentalScope ? [] : dossier.imaging_studies,
+    recent_reports: scopedReports,
+    recent_appointments: scopedAppointments,
+  };
 
   const fallbackObj = buildFallbackAdvice(
-    { ...dossier, assigned_areas: scopedAreas },
+    scopedDossier,
     fallbackPrecautions,
     fallbackPatientExplanation
   );
 
-  const contextPayload = {
-    paciente: {
-      nombre: dossier.full_name,
-      edad_anos: dossier.age_years,
-      sexo: dossier.gender,
-      tipo_sangre: dossier.blood_type,
-      estado_clinico: dossier.clinical_status,
-      areas_asignadas: scopedAreas,
-      seguro: dossier.insurance_info,
-    },
-    alergias_registradas: dossier.allergies,
-    condiciones_cronicas_para_seguridad_en_sillon: dossier.chronic_conditions,
-    medicacion_activa: dossier.active_medications,
-    hallazgos_dentales_activos: normalizedTeeth.slice(0, 14),
-    procedimientos_o_fases_planificadas: proceduresList.slice(0, 14),
-    presupuesto_estimado: totalCrc != null ? { total_crc: totalCrc, total_usd: totalUsd, fases: phases.length } : null,
-    reportes_del_area: scopedReports,
-    citas_del_area: scopedAppointments,
-    enfoque_solicitado: specialtyFocus,
-    pregunta_del_especialista: clinicalQuestion || null,
-  };
+  const contextPayload = isImagingScope
+    ? {
+        paciente: {
+          nombre: dossier.full_name,
+          edad_anos: dossier.age_years,
+          sexo: dossier.gender,
+          tipo_sangre: dossier.blood_type,
+          estado_clinico: dossier.clinical_status,
+          areas_asignadas: scopedAreas,
+          seguro: dossier.insurance_info,
+        },
+        alergias_registradas_para_contraste: dossier.allergies,
+        condiciones_cronicas_para_estudios_de_imagenes: dossier.chronic_conditions,
+        medicacion_activa: dossier.active_medications,
+        estudios_de_imagenes_y_3d: dossier.imaging_studies,
+        reportes_de_imagenes: scopedReports,
+        citas_de_imagenes: scopedAppointments,
+        enfoque_solicitado: specialtyFocus,
+        pregunta_del_especialista: clinicalQuestion || null,
+      }
+    : {
+        paciente: {
+          nombre: dossier.full_name,
+          edad_anos: dossier.age_years,
+          sexo: dossier.gender,
+          tipo_sangre: dossier.blood_type,
+          estado_clinico: dossier.clinical_status,
+          areas_asignadas: scopedAreas,
+          seguro: dossier.insurance_info,
+        },
+        alergias_registradas: dossier.allergies,
+        condiciones_cronicas_para_seguridad_en_sillon: dossier.chronic_conditions,
+        medicacion_activa: dossier.active_medications,
+        hallazgos_dentales_activos: normalizedTeeth.slice(0, 14),
+        procedimientos_o_fases_planificadas: proceduresList.slice(0, 14),
+        presupuesto_estimado: totalCrc != null ? { total_crc: totalCrc, total_usd: totalUsd, fases: phases.length } : null,
+        reportes_del_area: scopedReports,
+        citas_del_area: scopedAppointments,
+        enfoque_solicitado: specialtyFocus,
+        pregunta_del_especialista: clinicalQuestion || null,
+      };
 
-  const userPrompt = `Analiza el expediente del paciente y genera consejos clínicos personalizados de alta precisión${
-    isDentalScope ? ' enfocados EXCLUSIVAMENTE en Ortodoncia, Odontología y seguridad farmacológica en sillón dental' : ''
-  }.
+  const userPrompt = isImagingScope
+    ? `Analiza el expediente del paciente y genera una valoración clínica enfocada EXCLUSIVAMENTE en Imágenes Médicas (Rayos X Digitales, Ultrasonido, Doppler Vascular, TAC y seguridad de contraste/radiación). NO menciones odontología ni piezas dentales.
+
+EXPEDIENTE DE IMÁGENES MÉDICAS (JSON):
+${JSON.stringify(contextPayload, null, 2)}
+
+Devuelve EXCLUSIVAMENTE un objeto JSON con exactamente estas claves:
+{
+  "allergy_advice": "Consejo breve (máx 28 palabras) sobre alergias del paciente respecto a medios de contraste yodados/gadolinio o geles/insumos de imagenología. Si no tiene alergias, indícalo brevemente.",
+  "chronic_advice": "Consejo breve (máx 28 palabras) sobre cómo sus condiciones crónicas impactan la realización de estudios de imágenes, contraste o seguimiento radiológico/ecográfico.",
+  "medication_advice": "Consejo breve (máx 28 palabras) sobre precauciones de su medicación activa ante estudios contrastados o procedimientos de imagenología (ej. metformina, anticoagulantes).",
+  "general_multidisciplinary_advice": "Síntesis clínica exclusivamente de Imágenes Médicas (2 a 3 frases) resumiendo estudios activos, hallazgos 3D y prioridades diagnósticas.",
+  "patient_explanation": "Explicación clara y tranquilizadora para el paciente (2 a 3 frases) sobre sus estudios de imágenes y controles recomendados.",
+  "specialist_recommendations": [
+    { "specialty": "Subárea de Imágenes Médicas (ej. Radiología Digital, Ultrasonografía, Doppler Vascular, Seguridad de Contraste)", "priority": "alta | media | preventiva", "recommendation": "Recomendación concreta y accionable" }
+  ],
+  "red_flags": ["Alerta clínica relevante para imagenología si existe, máx 3 elementos"],
+  "direct_answer": "Valoración ejecutiva directa y estructurada para el médico especialista en Imágenes Médicas."
+}`
+    : `Analiza el expediente del paciente y genera consejos clínicos personalizados de alta precisión${
+        isDentalScope ? ' enfocados EXCLUSIVAMENTE en Ortodoncia, Odontología y seguridad farmacológica en sillón dental. NO menciones estudios de radiología general, TAC, ultrasonido ni otras áreas médicas' : ''
+      }.
 
 EXPEDIENTE DEL PACIENTE (JSON):
 ${JSON.stringify(contextPayload, null, 2)}
@@ -340,7 +480,11 @@ Devuelve EXCLUSIVAMENTE un objeto JSON con exactamente estas claves:
 }`;
 
   const llm = await callLLM({
-    systemPrompt: isDentalScope ? ORTHODONTICS_DENTAL_SYSTEM_PROMPT : MULTIDISCIPLINARY_DOCTOR_SYSTEM_PROMPT,
+    systemPrompt: isDentalScope
+      ? ORTHODONTICS_DENTAL_SYSTEM_PROMPT
+      : isImagingScope
+        ? IMAGING_DOCTOR_SYSTEM_PROMPT
+        : MULTIDISCIPLINARY_DOCTOR_SYSTEM_PROMPT,
     userPrompt,
     responseJson: true,
     temperature: 0.2,
@@ -367,7 +511,7 @@ Devuelve EXCLUSIVAMENTE un objeto JSON con exactamente estas claves:
     specialist_recommendations:
       valid && Array.isArray(parsed.specialist_recommendations) && parsed.specialist_recommendations.length > 0
         ? parsed.specialist_recommendations.slice(0, 5).map((r) => ({
-            specialty: String(r?.specialty || 'Medicina General'),
+            specialty: String(r?.specialty || (isImagingScope ? 'Imágenes Médicas' : isDentalScope ? 'Odontología' : 'Medicina General')),
             priority: ['alta', 'media', 'preventiva'].includes(String(r?.priority || '').toLowerCase())
               ? String(r.priority).toLowerCase()
               : 'media',
@@ -385,7 +529,7 @@ Devuelve EXCLUSIVAMENTE un objeto JSON con exactamente estas claves:
 
   return {
     patient,
-    dossier,
+    dossier: scopedDossier,
     advice,
     provider: llm.provider,
     model: llm.model,
@@ -418,16 +562,24 @@ async function runMultidisciplinaryClinicalAdvisor({
       planned_procedures_count: Array.isArray(plannedProcedures) ? plannedProcedures.length : 0,
     },
     handler: async () => {
-      const isCallerDental = /odontolog|ortodon|dent/i.test(user?.specialty || '');
+      const isAdmin = Array.isArray(user?.roles) && user.roles.includes('admin');
+      const isCallerDental = !isAdmin && /odontolog|ortodon|dent/i.test(user?.specialty || '');
+      const isCallerImaging = !isAdmin && /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(user?.specialty || '');
+      const callerScope = isCallerDental ? 'dental' : isCallerImaging ? 'imaging' : 'general';
+      const effectiveFocus = isCallerDental
+        ? 'Ortodoncia y Odontología Clínica'
+        : isCallerImaging
+          ? 'Imágenes Médicas (Rayos X Digitales, Ultrasonido, Doppler y TAC)'
+          : specialtyFocus;
+
       const res = await generatePersonalizedClinicalAdvice({
         patientId: Number(patientId),
-        teethFindings,
-        plannedProcedures,
-        specialtyFocus: isCallerDental && !/odontolog|ortodon|dent/i.test(specialtyFocus || '')
-          ? 'Ortodoncia y Odontología Clínica'
-          : specialtyFocus,
+        teethFindings: isCallerImaging ? [] : teethFindings,
+        plannedProcedures: isCallerImaging ? [] : plannedProcedures,
+        specialtyFocus: effectiveFocus,
         clinicalQuestion,
         dentalOnly: isCallerDental ? true : null,
+        callerScope,
       });
 
       return {
@@ -437,7 +589,7 @@ async function runMultidisciplinaryClinicalAdvisor({
           patient_id: res.dossier.patient_id,
           patient_name: res.dossier.full_name,
           patient_profile: res.dossier,
-          specialty_focus: specialtyFocus,
+          specialty_focus: effectiveFocus,
           clinical_question: clinicalQuestion || null,
           ai_provider: res.provider,
           ai_model: res.model,

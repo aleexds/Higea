@@ -9,6 +9,7 @@ import {
   Calendar,
   Activity,
   ChevronRight,
+  GitCompareArrows,
 } from 'lucide-react';
 import HigeaBrandEmblem3D from '../dental/HigeaBrandEmblem3D';
 import { useAuth } from '../../../context/AuthContext';
@@ -57,29 +58,35 @@ export default function ImagingCommandCenter({
   onSelectStudy,
 }) {
   const { user } = useAuth();
-  const [rooms, setRooms] = useState(() => [
+  const [roomStageById, setRoomStageById] = useState({ 1: 2, 2: 1, 3: 0 });
+
+  const latestUsGeneral = studies.find((s) => s.modality === 'ultrasound' && !/doppler/i.test(`${s.title} ${s.metadata?.submodality || ''}`));
+  const latestDoppler = studies.find((s) => s.modality === 'ultrasound' && /doppler/i.test(`${s.title} ${s.metadata?.submodality || ''}`));
+  const latestXray = studies.find((s) => s.modality === 'xray');
+
+  const rooms = [
     {
       id: 1,
-      unit: 'Sala 01 · Ultrasonido General / Obstétrico',
-      patient: patients[1]?.user?.full_name || 'Sofía Vargas Brenes',
-      proc: 'Ultrasonido obstétrico + biometría fetal',
-      stateIdx: 2,
+      unit: 'Sala 01 · Ultrasonido General',
+      patient: latestUsGeneral?.patient?.user?.full_name || patients[1]?.user?.full_name || patients[0]?.user?.full_name || 'Sala disponible',
+      proc: latestUsGeneral?.title || 'Ultrasonido abdominal superior (hígado y vesícula)',
+      stateIdx: roomStageById[1] ?? 2,
     },
     {
       id: 2,
       unit: 'Sala 02 · Doppler Vascular',
-      patient: patients[0]?.user?.full_name || 'Carlos Morales Vega',
-      proc: 'Doppler venoso de miembros inferiores',
-      stateIdx: 1,
+      patient: latestDoppler?.patient?.user?.full_name || patients[0]?.user?.full_name || 'Sala disponible',
+      proc: latestDoppler?.title || 'Estudio Doppler vascular espectral y color',
+      stateIdx: roomStageById[2] ?? 1,
     },
     {
       id: 3,
       unit: 'Sala 03 · Rayos X Digital',
-      patient: patients[2]?.user?.full_name || 'Jorge Luis Rojas Mena',
-      proc: 'Radiografía digital de tórax PA y Lateral',
-      stateIdx: 0,
+      patient: latestXray?.patient?.user?.full_name || patients[1]?.user?.full_name || patients[0]?.user?.full_name || 'Sala disponible',
+      proc: latestXray?.title || 'Radiografía digital en espera de adquisición',
+      stateIdx: roomStageById[3] ?? 0,
     },
-  ]);
+  ];
 
   const ultrasoundCount = studies.filter((s) => s.modality === 'ultrasound').length;
   const xrayCount = studies.filter((s) => s.modality === 'xray').length;
@@ -92,9 +99,10 @@ export default function ImagingCommandCenter({
   const animPatients = useAnimatedNumber(patients.length);
 
   const advanceRoom = (roomId) => {
-    setRooms((prev) =>
-      prev.map((r) => (r.id === roomId ? { ...r, stateIdx: (r.stateIdx + 1) % ROOM_STATES.length } : r))
-    );
+    setRoomStageById((prev) => ({
+      ...prev,
+      [roomId]: ((prev[roomId] ?? 0) + 1) % ROOM_STATES.length,
+    }));
   };
 
   const firstName = (user?.full_name || 'Especialista').trim();
@@ -166,7 +174,7 @@ export default function ImagingCommandCenter({
           </h2>
 
           <p style={{ margin: '0 0 1.35rem', fontSize: '0.9rem', color: '#475569', lineHeight: 1.62 }}>
-            Estación de diagnóstico por <strong style={{ color: '#0D9488' }}>Ultrasonido (General, Obstétrico y Doppler)</strong> y{' '}
+            Estación de diagnóstico por <strong style={{ color: '#0D9488' }}>Ultrasonido (General y Doppler Vascular)</strong> y{' '}
             <strong style={{ color: '#0F766E' }}>Rayos X Digitales</strong>. Tienes{' '}
             <strong style={{ color: '#0F172A' }}>{studies.length} estudio(s)</strong> registrados y{' '}
             <strong style={{ color: pendingReports > 0 ? '#D97706' : '#0D9488' }}>{pendingReports} informe(s) por firmar</strong>.
@@ -201,6 +209,15 @@ export default function ImagingCommandCenter({
               <Radio size={16} />
               Rayos X Digitales
             </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('longitudinal')}
+              className="btn-ghost-light"
+              style={{ padding: '0.72rem 1.25rem', fontSize: '0.86rem' }}
+            >
+              <GitCompareArrows size={16} />
+              Comparador Longitudinal 3D
+            </button>
           </div>
         </div>
 
@@ -215,7 +232,7 @@ export default function ImagingCommandCenter({
           {
             label: 'Ultrasonidos',
             value: animUltrasound,
-            sub: 'General, Obstétrico y Doppler',
+            sub: 'General y Doppler Vascular',
             icon: Waves,
             accent: '#0D9488',
             tab: 'ultrasound',

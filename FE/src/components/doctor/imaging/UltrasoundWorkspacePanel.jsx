@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Waves,
-  Baby,
   Activity,
   Upload,
   Save,
@@ -18,7 +17,6 @@ import { extractMedicalFile } from '../../../utils/medicalPdfExtractor';
 
 const SUB_TABS = [
   { id: 'general', label: 'Ultrasonido General', icon: Waves },
-  { id: 'obstetric', label: 'Obstétrico', icon: Baby },
   { id: 'doppler', label: 'Doppler Vascular', icon: Activity },
 ];
 
@@ -37,38 +35,6 @@ const DOPPLER_VESSELS = [
   'Sistema Venoso Miembros Inferiores',
   'Arterias Renales',
 ];
-
-function computeHadlockWeightGrams(bpdMm, hcMm, acMm, flMm) {
-  const bpd = Number(bpdMm) / 10; // cm
-  const hc = Number(hcMm) / 10;
-  const ac = Number(acMm) / 10;
-  const fl = Number(flMm) / 10;
-  if (!(bpd > 0 && hc > 0 && ac > 0 && fl > 0)) return null;
-  // Hadlock 4-parameter formula (1985)
-  const log10Efw =
-    1.3596 +
-    0.0064 * hc +
-    0.0424 * ac +
-    0.174 * fl +
-    0.00061 * bpd * ac -
-    0.00386 * ac * fl;
-  const grams = Math.pow(10, log10Efw);
-  return Number.isFinite(grams) && grams > 50 && grams < 7000 ? Math.round(grams) : null;
-}
-
-function estimateGestationalWeeks(bpdMm, flMm) {
-  const bpd = Number(bpdMm);
-  const fl = Number(flMm);
-  if (!(bpd > 10 && fl > 5)) return null;
-  // Aproximación clínica combinada DBP + LF
-  const gaBpd = 9.54 + 0.1482 * bpd + 0.001676 * bpd * bpd;
-  const gaFl = 10.35 + 0.246 * fl + 0.0017 * fl * fl;
-  const avg = (gaBpd + gaFl) / 2;
-  if (!Number.isFinite(avg) || avg < 10 || avg > 42) return null;
-  const weeks = Math.floor(avg);
-  const days = Math.round((avg - weeks) * 7);
-  return { weeks, days: Math.min(6, Math.max(0, days)), decimal: Number(avg.toFixed(1)) };
-}
 
 function formatDate(iso) {
   if (!iso) return '—';
@@ -104,19 +70,6 @@ export default function UltrasoundWorkspacePanel({
   });
   const [generalConclusion, setGeneralConclusion] = useState('');
 
-  // Obstetric state
-  const [obs, setObs] = useState({
-    bpd: '72',
-    hc: '268',
-    ac: '245',
-    fl: '54',
-    fcf: '146',
-    placenta: 'Anterior fúndica, grado II de Grannum',
-    ila: '13.5',
-    presentation: 'Cefálica',
-    notes: 'Movimientos fetales presentes. Líquido amniótico en cantidad normal.',
-  });
-
   // Doppler state
   const [doppler, setDoppler] = useState({
     vessel: DOPPLER_VESSELS[0],
@@ -145,12 +98,6 @@ export default function UltrasoundWorkspacePanel({
     [generalRegion]
   );
 
-  const obsCalc = useMemo(() => {
-    const efw = computeHadlockWeightGrams(obs.bpd, obs.hc, obs.ac, obs.fl);
-    const ga = estimateGestationalWeeks(obs.bpd, obs.fl);
-    return { efw, ga };
-  }, [obs.bpd, obs.hc, obs.ac, obs.fl]);
-
   const dopplerCalc = useMemo(() => {
     const vps = Number(doppler.vps);
     const vfd = Number(doppler.vfd);
@@ -159,7 +106,7 @@ export default function UltrasoundWorkspacePanel({
     const ir = Number(((vps - vfd) / vps).toFixed(2));
     const ip = mean > 0 ? Number(((vps - vfd) / mean).toFixed(2)) : null;
     const sd = vfd > 0 ? Number((vps / vfd).toFixed(2)) : null;
-    const altered = ir > 0.75 || (ip !== null && ip > 1.5);
+    const altered = ir > 0.75 || vfd <= 0 || (ip !== null && ip > 1.5);
     return { ir, ip, sd, status: altered ? 'altered' : 'normal' };
   }, [doppler.vps, doppler.vfd, doppler.meanVel]);
 
@@ -168,42 +115,53 @@ export default function UltrasoundWorkspacePanel({
     if (!file) return;
     setImageName(file.name);
     setAiBlueprint(null);
+    setGeneralConclusion('');
     try {
       const extracted = await extractMedicalFile(file);
       if (!extracted) return;
       setImagePreview(extracted.imageDataUrl);
       const m = extracted.metadata || {};
-      if (m.localBlueprint) {
-        setAiBlueprint(m.localBlueprint);
+      const localBp = m.localBlueprint || null;
+      if (localBp) {
+        setAiBlueprint(localBp);
       }
-      if (m.subTab && ['general', 'obstetric', 'doppler'].includes(m.subTab)) {
+      if (m.subTab && ['general', 'doppler'].includes(m.subTab)) {
         setSubTab(m.subTab);
       }
       if (m.generalRegion) setGeneralRegion(m.generalRegion);
-      if (m.bpd || m.hc || m.ac || m.fl || m.presentation) {
-        setObs((prev) => ({
-          ...prev,
-          bpd: m.bpd || prev.bpd,
-          hc: m.hc || prev.hc,
-          ac: m.ac || prev.ac,
-          fl: m.fl || prev.fl,
-          presentation: m.presentation || prev.presentation,
-        }));
-      }
-      if (m.vps || m.vfd || m.ir) {
+
+      const applyDopplerMetrics = (irVal, vpsVal, vfdVal, summaryText = '') => {
+        if (irVal == null && vpsVal == null && vfdVal == null) return;
         setDoppler((prev) => {
-          const nextVps = m.vps ? Number(m.vps) : Number(prev.vps) || 52;
-          let nextVfd = m.vfd ? Number(m.vfd) : Number(prev.vfd) || 21;
-          if (!m.vfd && m.ir) {
-            const irNum = Math.max(0.1, Math.min(0.95, Number(m.ir)));
+          const nextVps = vpsVal ? Number(vpsVal) : Number(prev.vps) || 40;
+          let nextVfd = vfdVal != null ? Number(vfdVal) : Number(prev.vfd) || 21;
+          if (vfdVal == null && irVal != null) {
+            const irNum = Math.max(0.1, Math.min(1.2, Number(irVal)));
             nextVfd = Number((nextVps * (1 - irNum)).toFixed(1));
           }
+          const isHighRes = Number(irVal) >= 0.78 || /ausente|reverso|aedf|redf/i.test(summaryText);
           return {
             ...prev,
             vps: String(nextVps),
             vfd: String(nextVfd),
+            meanVel: String(Number(((nextVps + Math.max(0, nextVfd)) * 0.45).toFixed(1))),
+            flowPattern: isHighRes
+              ? 'Flujo telediastólico ausente / reverso (AEDF/REDF)'
+              : 'Flujo diastólico anterógrado conservado',
+            notes: summaryText || prev.notes,
           };
         });
+      };
+
+      applyDopplerMetrics(m.ir, m.vps, m.vfd, localBp?.pathology?.clinical_summary || '');
+      if (localBp?.pathology?.clinical_summary) {
+        setGeneralConclusion(localBp.pathology.clinical_summary);
+      }
+      if (localBp?.pathology?.pathology_type === 'cholelithiasis') {
+        setOrganNotes((prev) => ({
+          ...prev,
+          'Vesícula biliar': localBp.pathology.clinical_summary || 'Lito vesicular único impactado en bacinete con sombra acústica posterior.',
+        }));
       }
 
       setAiReconstructing(true);
@@ -214,30 +172,30 @@ export default function UltrasoundWorkspacePanel({
           extracted_text: m.rawText || '',
           modality_hint: 'ultrasound',
           image_stats: extracted.imageStats || {},
+          image_data_url: extracted.aiImageDataUrl || extracted.imageDataUrl || null,
+          vision_analysis: extracted.visionAnalysis || null,
         });
         const bp = aiRes?.data;
         if (bp && bp.anatomy_mode) {
           setAiBlueprint((prev) => ({ ...(prev || {}), ...bp }));
-          if (bp.sub_tab && ['general', 'obstetric', 'doppler'].includes(bp.sub_tab)) {
+          if (bp.sub_tab && ['general', 'doppler'].includes(bp.sub_tab)) {
             setSubTab(bp.sub_tab);
           }
           if (bp.general_region) setGeneralRegion(bp.general_region);
-          if (bp.biometry) {
-            setObs((prev) => ({
-              ...prev,
-              bpd: bp.biometry.bpd ? String(bp.biometry.bpd) : prev.bpd,
-              hc: bp.biometry.hc ? String(bp.biometry.hc) : prev.hc,
-              ac: bp.biometry.ac ? String(bp.biometry.ac) : prev.ac,
-              fl: bp.biometry.fl ? String(bp.biometry.fl) : prev.fl,
-              presentation: bp.biometry.presentation || prev.presentation,
-            }));
+          if (bp.biometry?.ir != null || bp.biometry?.vps != null) {
+            applyDopplerMetrics(
+              bp.biometry?.ir,
+              bp.biometry?.vps,
+              bp.biometry?.vfd,
+              bp.pathology?.clinical_summary || ''
+            );
           }
-          if (bp.pathology?.clinical_summary && !generalConclusion) {
+          if (bp.pathology?.clinical_summary) {
             setGeneralConclusion(bp.pathology.clinical_summary);
           }
           setFeedback({
             type: 'success',
-            text: `Simulación 3D sincronizada con tu estudio (${bp.anatomy_label || 'Ultrasonido'}).`,
+            text: `Simulación 3D sincronizada con tu estudio (${bp.anatomy_label || 'Ultrasonido'}): ${bp.pathology?.title || 'listo'}.`,
           });
         }
       } catch {
@@ -263,15 +221,31 @@ export default function UltrasoundWorkspacePanel({
       const organSummary = selectedRegionObj.organs
         .map((org) => `${org}: ${organNotes[org] || 'Sin alteraciones descritas.'}`)
         .join(' ');
+      const resolvedMode = aiBlueprint?.anatomy_mode || 'ultrasound_general';
+      const activePathology = aiBlueprint?.pathology || null;
       return {
         patient_id: pid,
-        modality: 'ultrasound',
-        title: `Ultrasonido General · ${generalRegion}`,
+        modality: resolvedMode === 'ct_abdomen' ? 'ct' : 'ultrasound',
+        title: activePathology?.title
+          ? `Ultrasonido General · ${generalRegion} — ${activePathology.title}`
+          : `Ultrasonido General · ${generalRegion}`,
         summary: `${organSummary}${generalConclusion ? ` Conclusión: ${generalConclusion}` : ''}`,
         image_url: imagePreview || undefined,
         metadata: {
           submodality: 'Ultrasonido General',
           region: generalRegion,
+          body_part: generalRegion,
+          anatomy_mode: resolvedMode,
+          pathology: activePathology,
+          ai_blueprint: {
+            ...(aiBlueprint || {}),
+            anatomy_mode: resolvedMode,
+            anatomy_label: aiBlueprint?.anatomy_label || `Ultrasonido General — ${generalRegion}`,
+            general_region: generalRegion,
+            pathology: activePathology,
+          },
+          has_3d_model: true,
+          saved_3d_at: new Date().toISOString(),
           image_data_url: imagePreview || undefined,
           organs: selectedRegionObj.organs.reduce((acc, org) => {
             acc[org] = organNotes[org] || 'Normal';
@@ -282,40 +256,43 @@ export default function UltrasoundWorkspacePanel({
       };
     }
 
-    if (subTab === 'obstetric') {
-      const gaText = obsCalc.ga ? `${obsCalc.ga.weeks} sem + ${obsCalc.ga.days} d` : 'No calculada';
-      const efwText = obsCalc.efw ? `${obsCalc.efw} g (Hadlock)` : 'No calculado';
-      return {
-        patient_id: pid,
-        modality: 'ultrasound',
-        title: `Ultrasonido Obstétrico · ${gaText}`,
-        summary: `Biometría fetal: DBP ${obs.bpd} mm, CC ${obs.hc} mm, CA ${obs.ac} mm, LF ${obs.fl} mm. Edad gestacional estimada: ${gaText}. Peso fetal estimado: ${efwText}. FCF: ${obs.fcf} lpm. Placenta: ${obs.placenta}. ILA: ${obs.ila} cm. Presentación: ${obs.presentation}. ${obs.notes}`,
-        image_url: imagePreview || undefined,
-        metadata: {
-          submodality: 'Ultrasonido Obstétrico',
-          image_data_url: imagePreview || undefined,
-          bpd_mm: Number(obs.bpd) || null,
-          hc_mm: Number(obs.hc) || null,
-          ac_mm: Number(obs.ac) || null,
-          fl_mm: Number(obs.fl) || null,
-          gestational_age: gaText,
-          estimated_fetal_weight_g: obsCalc.efw,
-          fetal_hr_bpm: Number(obs.fcf) || null,
-          placenta: obs.placenta,
-          ila_cm: Number(obs.ila) || null,
-          presentation: obs.presentation,
-        },
-      };
-    }
+    const dopplerPathology = aiBlueprint?.pathology || (dopplerCalc.ir && dopplerCalc.ir >= 0.75
+      ? {
+          has_pathology: true,
+          pathology_type: 'doppler_high_resistance',
+          severity: 'high',
+          side: 'midline',
+          ir: dopplerCalc.ir,
+          has_aedf_redf: dopplerCalc.ir >= 0.82,
+          has_vasoconstriction: true,
+          has_turbulence: true,
+          title: `Alta Resistencia Vascular · IR ${dopplerCalc.ir}${dopplerCalc.ir >= 0.82 ? ' (AEDF/REDF)' : ''}`,
+          clinical_summary: doppler.notes || doppler.flowPattern,
+        }
+      : null);
 
     return {
       patient_id: pid,
       modality: 'ultrasound',
-      title: `Ultrasonido Doppler · ${doppler.vessel}`,
+      title: dopplerPathology?.title
+        ? `Ultrasonido Doppler · ${doppler.vessel} — ${dopplerPathology.title}`
+        : `Ultrasonido Doppler · ${doppler.vessel}`,
       summary: `Evaluación Doppler de ${doppler.vessel}. VPS: ${doppler.vps} cm/s, VFD: ${doppler.vfd} cm/s, IR: ${dopplerCalc.ir ?? 'N/D'}, IP: ${dopplerCalc.ip ?? 'N/D'}, relación S/D: ${dopplerCalc.sd ?? 'N/D'}. ${doppler.flowPattern}. ${doppler.notes}`,
       image_url: imagePreview || undefined,
       metadata: {
         submodality: 'Ultrasonido Doppler',
+        region: doppler.vessel,
+        body_part: `Doppler Vascular · ${doppler.vessel}`,
+        anatomy_mode: 'ultrasound_doppler',
+        pathology: dopplerPathology,
+        ai_blueprint: {
+          ...(aiBlueprint || {}),
+          anatomy_mode: 'ultrasound_doppler',
+          anatomy_label: aiBlueprint?.anatomy_label || `Doppler Vascular — ${doppler.vessel}`,
+          pathology: dopplerPathology,
+        },
+        has_3d_model: true,
+        saved_3d_at: new Date().toISOString(),
         image_data_url: imagePreview || undefined,
         vessel: doppler.vessel,
         vps_cm_s: Number(doppler.vps) || null,
@@ -334,6 +311,8 @@ export default function UltrasoundWorkspacePanel({
       setFeedback({ type: 'error', text: 'Selecciona un paciente antes de guardar el estudio.' });
       return;
     }
+    const assignedPatient = patients.find((p) => Number(p.id) === Number(payload.patient_id));
+    const patientDisplayName = assignedPatient?.user?.full_name || `Paciente #${payload.patient_id}`;
 
     if (withAiPreReport) setRunningAi(true);
     else setSaving(true);
@@ -350,14 +329,14 @@ export default function UltrasoundWorkspacePanel({
         });
         setFeedback({
           type: 'success',
-          text: 'Estudio guardado y pre-informe clínico generado en Firma Médica.',
+          text: `Estudio y modelo 3D guardados en ${patientDisplayName}; pre-informe estructurado IA enviado a Firma Médica.`,
         });
         if (onRefresh) await onRefresh(true);
         if (onNavigate) onNavigate('validation');
       } else {
         setFeedback({
           type: 'success',
-          text: 'Estudio de ultrasonido archivado correctamente en el expediente.',
+          text: `Estudio y modelo 3D archivados correctamente en el expediente de ${patientDisplayName}.`,
         });
         if (onRefresh) await onRefresh(true);
       }
@@ -478,28 +457,17 @@ export default function UltrasoundWorkspacePanel({
 
       {/* Live 3D Ultrasound Studio Viewport */}
       <MedicalImaging3DCanvas
-        mode={
-          subTab === 'obstetric'
-            ? 'ultrasound_obstetric'
-            : subTab === 'doppler'
-            ? 'ultrasound_doppler'
-            : 'ultrasound_general'
-        }
+        mode={subTab === 'doppler' ? 'ultrasound_doppler' : 'ultrasound_general'}
         region={generalRegion}
-        gestationalWeeks={obsCalc.ga?.decimal || 28}
-        fcf={Number(obs.fcf) || 146}
-        presentation={obs.presentation}
-        onChangePresentation={(nextPres) => setObs((prev) => ({ ...prev, presentation: nextPres }))}
         vps={Number(doppler.vps) || 52}
         vfd={Number(doppler.vfd) || 21}
         ir={dopplerCalc.ir ?? 0.6}
         referenceImageUrl={imagePreview || null}
+        referenceLabel={imageName || generalRegion}
         aiBlueprint={aiBlueprint}
         aiAnalyzing={aiReconstructing}
         title={
-          subTab === 'obstetric'
-            ? `ECOGRAFÍA 4D/3D FETAL · ${obsCalc.ga ? `${obsCalc.ga.weeks} SEM + ${obsCalc.ga.days} D` : 'BIOMETRÍA ACTIVA'} · ${obs.presentation.toUpperCase()}`
-            : subTab === 'doppler'
+          subTab === 'doppler'
             ? `DOPPLER COLOR 3D · ${doppler.vessel.toUpperCase()} · IR ${dopplerCalc.ir ?? '—'}`
             : `RECONSTRUCCIÓN ECOGRÁFICA 3D · ${generalRegion.toUpperCase()}`
         }
@@ -601,130 +569,6 @@ export default function UltrasoundWorkspacePanel({
                     color: '#0F172A',
                     resize: 'vertical',
                   }}
-                />
-              </div>
-            </>
-          )}
-
-          {subTab === 'obstetric' && (
-            <>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0F172A' }}>
-                  Biometría Fetal y Cálculo Obstétrico (Hadlock)
-                </h3>
-                <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: '#64748B' }}>
-                  Ingresa las mediciones en milímetros para estimar edad gestacional y peso fetal automáticamente.
-                </p>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' }}>
-                {[
-                  { key: 'bpd', label: 'DBP (mm)', sub: 'Diámetro Biparietal' },
-                  { key: 'hc', label: 'CC (mm)', sub: 'Circunferencia Cefálica' },
-                  { key: 'ac', label: 'CA (mm)', sub: 'Circunferencia Abdominal' },
-                  { key: 'fl', label: 'LF (mm)', sub: 'Longitud de Fémur' },
-                  { key: 'fcf', label: 'FCF (lpm)', sub: 'Frecuencia Cardíaca' },
-                  { key: 'ila', label: 'ILA (cm)', sub: 'Índice Líquido Amniótico' },
-                ].map((field) => (
-                  <div key={field.key} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155' }}>
-                      {field.label}
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={obs[field.key]}
-                      onChange={(e) => setObs((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                      style={{
-                        padding: '9px 12px',
-                        borderRadius: '10px',
-                        border: '1px solid #CBD5E1',
-                        fontSize: '0.88rem',
-                        fontWeight: 700,
-                        color: '#0F172A',
-                      }}
-                    />
-                    <span style={{ fontSize: '0.7rem', color: '#94A3B8' }}>{field.sub}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Live Calculation Banner */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                  gap: '12px',
-                  padding: '14px 16px',
-                  borderRadius: '14px',
-                  background: '#F0FDFA',
-                  border: '1px solid #99F6E4',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#0F766E', textTransform: 'uppercase' }}>
-                    Edad Gestacional Estimada
-                  </div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
-                    {obsCalc.ga ? `${obsCalc.ga.weeks} sem + ${obsCalc.ga.days} días` : '—'}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#0F766E', textTransform: 'uppercase' }}>
-                    Peso Fetal Estimado (Hadlock)
-                  </div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
-                    {obsCalc.efw ? `${obsCalc.efw.toLocaleString('es-CR')} g` : '—'}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#0F766E', textTransform: 'uppercase' }}>
-                    Vitalidad / FCF
-                  </div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
-                    {obs.fcf ? `${obs.fcf} lpm` : '—'}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155' }}>
-                    Placenta y Grado
-                  </label>
-                  <input
-                    type="text"
-                    value={obs.placenta}
-                    onChange={(e) => setObs((prev) => ({ ...prev, placenta: e.target.value }))}
-                    style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '0.84rem' }}
-                  />
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155' }}>
-                    Presentación Fetal
-                  </label>
-                  <select
-                    value={obs.presentation}
-                    onChange={(e) => setObs((prev) => ({ ...prev, presentation: e.target.value }))}
-                    style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '0.84rem' }}
-                  >
-                    <option value="Cefálica">Cefálica</option>
-                    <option value="Pélvica / Podálica">Pélvica / Podálica</option>
-                    <option value="Transversa">Transversa</option>
-                    <option value="Indiferente (temprano)">Indiferente (temprano)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155' }}>
-                  Observaciones obstétricas
-                </label>
-                <textarea
-                  rows={2}
-                  value={obs.notes}
-                  onChange={(e) => setObs((prev) => ({ ...prev, notes: e.target.value }))}
-                  style={{ padding: '10px 12px', borderRadius: '12px', border: '1px solid #CBD5E1', fontSize: '0.84rem' }}
                 />
               </div>
             </>

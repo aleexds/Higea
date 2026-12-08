@@ -204,6 +204,35 @@ async function imaging3DReconstruct(req, res, next) {
       extractedText: req.body.extracted_text || '',
       modalityHint: req.body.modality_hint || '',
       imageStats: req.body.image_stats || {},
+      imageDataUrl: req.body.image_data_url || null,
+      visionAnalysis: req.body.vision_analysis || null,
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function imagingLongitudinalCompare(req, res, next) {
+  try {
+    const result = await agents.runImagingLongitudinalCompare({
+      user: req.user,
+      baselineStudyId: Number(req.body.baseline_study_id),
+      followupStudyId: Number(req.body.followup_study_id),
+      clinicalNotes: req.body.clinical_notes || '',
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function imagingRecoverySimulator(req, res, next) {
+  try {
+    const result = await agents.runImagingRecoverySimulator({
+      user: req.user,
+      studyId: Number(req.body.study_id),
+      clinicalNotes: req.body.clinical_notes || '',
     });
     return res.status(200).json({ success: true, data: result });
   } catch (err) {
@@ -227,4 +256,6 @@ module.exports = {
   dentalPdfExtractor,
   multidisciplinaryAdvisor,
   imaging3DReconstruct,
+  imagingLongitudinalCompare,
+  imagingRecoverySimulator,
 };

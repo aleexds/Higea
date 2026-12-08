@@ -1,9 +1,29 @@
 'use strict';
 
 const jwt = require('jsonwebtoken');
+const db = require('../models');
 
 // Lista de revocación en memoria (jti -> expMs) para invalidar tokens al cerrar sesión
 const revokedTokens = new Map();
+const specialtyCache = new Map(); // userId -> { value, ts }
+const SPECIALTY_TTL_MS = 60 * 1000;
+
+async function resolveUserSpecialty(userId, decodedSpecialty) {
+  if (decodedSpecialty) return decodedSpecialty;
+  if (!userId) return '';
+  const cached = specialtyCache.get(userId);
+  if (cached && Date.now() - cached.ts < SPECIALTY_TTL_MS) {
+    return cached.value;
+  }
+  try {
+    const u = await db.User.findByPk(userId, { attributes: ['specialty'] });
+    const val = u?.specialty || '';
+    specialtyCache.set(userId, { value: val, ts: Date.now() });
+    return val;
+  } catch {
+    return '';
+  }
+}
 
 function revokeToken(jti, expSeconds) {
   if (!jti) return;
@@ -26,7 +46,7 @@ function clearRevokedTokens() {
   revokedTokens.clear();
 }
 
-function authenticateJWT(req, res, next) {
+async function authenticateJWT(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({
@@ -54,10 +74,13 @@ function authenticateJWT(req, res, next) {
       });
     }
 
+    const specialty = await resolveUserSpecialty(decoded.sub, decoded.specialty);
+
     req.user = {
       id: decoded.sub,
       email: decoded.email,
       roles: Array.isArray(decoded.roles) ? decoded.roles : [],
+      specialty,
       tenant_id: decoded.tenant_id ?? null,
       jti: decoded.jti || null,
       exp: decoded.exp || null,

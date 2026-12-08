@@ -9,8 +9,17 @@ import {
   XCircle,
   ShieldCheck,
   AlertTriangle,
+  Box,
+  RefreshCw,
+  FileText,
+  Edit3,
+  Stethoscope,
+  Activity,
+  ShieldAlert,
+  ClipboardList,
 } from 'lucide-react';
 import { clinicalApi } from '../../services/clinicalApi';
+import MedicalImaging3DCanvas from './imaging/MedicalImaging3DCanvas';
 
 const REPORT_STATUS = {
   pending_validation: { label: 'Por validar', bg: 'rgba(245, 158, 11, 0.16)', color: '#B45309' },
@@ -19,12 +28,75 @@ const REPORT_STATUS = {
   draft: { label: 'Borrador', bg: 'rgba(15, 23, 42, 0.08)', color: '#475569' },
 };
 
-const PRIORITY_LABELS = {
-  low: 'Baja',
-  normal: 'Normal',
-  high: 'Alta',
-  urgent: 'Urgente',
+const PRIORITY_META = {
+  low: { label: 'Baja', bg: 'rgba(100, 116, 139, 0.12)', color: '#475569' },
+  normal: { label: 'Normal', bg: 'rgba(13, 148, 136, 0.12)', color: '#0F766E' },
+  high: { label: 'Alta', bg: 'rgba(245, 158, 11, 0.16)', color: '#B45309' },
+  urgent: { label: 'Urgente', bg: 'rgba(239, 68, 68, 0.15)', color: '#B91C1C' },
 };
+
+const MODALITY_LABELS = {
+  xray: 'Rayos X Digital',
+  ultrasound: 'Ultrasonido',
+  ct: 'Tomografía (TAC)',
+  mri: 'Resonancia (RM)',
+  lab_panel: 'Laboratorio',
+};
+
+const SECTION_HEADERS = [
+  'TÉCNICA Y PROTOCOLO',
+  'TÉCNICA',
+  'CONTEXTO CLÍNICO',
+  'HALLAZGOS SISTEMÁTICOS',
+  'HALLAZGOS',
+  'CLASIFICACIÓN CLÍNICA',
+  'IMPRESIÓN DIAGNÓSTICA',
+  'DIAGNÓSTICOS DIFERENCIALES / A DESCARTAR',
+  'PLAN Y RECOMENDACIONES',
+  'RECOMENDACIONES',
+  'SIGNOS DE ALARMA CLÍNICA',
+  'ALERTAS CRÍTICAS',
+  'ALERTAS CLÍNICAS',
+];
+
+function parseStructuredSections(text = '') {
+  const raw = String(text || '').trim();
+  if (!raw) return [];
+  const headerPattern = new RegExp(`^(${SECTION_HEADERS.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}):\\s*$`, 'i');
+  const lines = raw.split(/\r?\n/);
+  const sections = [];
+  let current = { title: null, lines: [] };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const match = trimmed.match(headerPattern);
+    if (match) {
+      if (current.title || current.lines.length) {
+        sections.push({ title: current.title, body: current.lines.join('\n').trim() });
+      }
+      current = { title: match[1].toUpperCase(), lines: [] };
+    } else {
+      current.lines.push(line);
+    }
+  }
+  if (current.title || current.lines.length) {
+    sections.push({ title: current.title, body: current.lines.join('\n').trim() });
+  }
+  return sections.filter((s) => s.body);
+}
+
+function formatDateTimeCR(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('es-CR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 export default function DoctorValidationPanel({
   reports = [],
@@ -38,6 +110,9 @@ export default function DoctorValidationPanel({
   const [conclusion, setConclusion] = useState('');
   const [priority, setPriority] = useState('normal');
   const [saving, setSaving] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [show3D, setShow3D] = useState(true);
+  const [viewMode, setViewMode] = useState('clinical'); // 'clinical' | 'edit'
   const [feedback, setFeedback] = useState(null);
 
   const pendingCount = useMemo(
@@ -70,7 +145,48 @@ export default function DoctorValidationPanel({
       setFindings('');
       setConclusion('');
     }
-  }, [selectedReport?.id]);
+  }, [selectedReport?.id, selectedReport?.findings, selectedReport?.conclusion, selectedReport?.priority]);
+
+  const parsedFindingsSections = useMemo(() => parseStructuredSections(findings), [findings]);
+  const parsedConclusionSections = useMemo(() => parseStructuredSections(conclusion), [conclusion]);
+
+  const selectedStudyMeta = selectedReport?.study?.metadata || null;
+  const saved3DMode =
+    selectedStudyMeta?.anatomy_mode || selectedStudyMeta?.ai_blueprint?.anatomy_mode || null;
+  const saved3DPathology =
+    selectedStudyMeta?.pathology || selectedStudyMeta?.ai_blueprint?.pathology || null;
+  const hasSaved3D = Boolean(saved3DMode || saved3DPathology);
+
+  const handleRegeneratePreReport = async () => {
+    if (!selectedReport?.study_id) return;
+    setRegenerating(true);
+    setFeedback(null);
+    try {
+      const res = await clinicalApi.runRadiologyPreAnalysis({
+        study_id: selectedReport.study_id,
+        clinical_notes: selectedStudyMeta?.clinical_indication || '',
+      });
+      const envelope = res?.data || {};
+      const out = envelope?.data || envelope;
+      if (out?.findings) setFindings(out.findings);
+      if (out?.conclusion) setConclusion(out.conclusion);
+      if (out?.priority) setPriority(out.priority);
+      const aiProv = out?.ai_provider || envelope?.provider || '';
+      const aiMod = out?.ai_model || envelope?.model || 'LLM';
+      const engineTag = out?.used_fallback
+        ? 'respaldo clínico local'
+        : `IA ${aiProv} (${aiMod})`.trim();
+      setFeedback({
+        type: 'success',
+        text: `Nuevo pre-informe estructurado generado con ${engineTag} según la lesión y modelo 3D del estudio.`,
+      });
+      onDataChanged?.();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo regenerar el pre-informe IA.' });
+    } finally {
+      setRegenerating(false);
+    }
+  };
 
   const handleValidate = async (nextStatus) => {
     if (!selectedReport) return;
@@ -252,7 +368,7 @@ export default function DoctorValidationPanel({
                     <span style={{ fontSize: '0.69rem', fontWeight: 600, padding: '0.18rem 0.55rem', borderRadius: '999px', backgroundColor: st.bg, color: st.color }}>
                       {st.label}
                     </span>
-                    {rep.ai_generated && (
+                    {(rep.ai_generated || rep.ai_draft) && (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.69rem', fontWeight: 600, color: '#0D9488' }}>
                         <Sparkles size={11} /> Borrador IA
                       </span>
@@ -261,8 +377,23 @@ export default function DoctorValidationPanel({
                   <div style={{ fontSize: '0.9rem', fontWeight: 600, color: '#0F172A' }}>
                     {rep.study?.title || `Reporte #${rep.id}`}
                   </div>
-                  <div style={{ fontSize: '0.77rem', color: '#64748B', marginTop: '0.2rem' }}>
-                    {rep.patient?.user?.full_name || 'Paciente'} · Prioridad: {PRIORITY_LABELS[rep.priority] || rep.priority}
+                  <div style={{ fontSize: '0.77rem', color: '#64748B', marginTop: '0.2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <span>{rep.patient?.user?.full_name || 'Paciente'}</span>
+                    <span
+                      style={{
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        padding: '0.12rem 0.5rem',
+                        borderRadius: '999px',
+                        backgroundColor: (PRIORITY_META[rep.priority] || PRIORITY_META.normal).bg,
+                        color: (PRIORITY_META[rep.priority] || PRIORITY_META.normal).color,
+                      }}
+                    >
+                      {(PRIORITY_META[rep.priority] || PRIORITY_META.normal).label}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: '#94A3B8', marginTop: '0.22rem' }}>
+                    {MODALITY_LABELS[rep.study?.modality] || 'Estudio'} · {formatDateTimeCR(rep.created_at || rep.study?.performed_at)}
                   </div>
                 </button>
               );
@@ -280,51 +411,299 @@ export default function DoctorValidationPanel({
             <div key={selectedReport.id} className="higea-card-swap" style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', paddingBottom: '0.9rem', borderBottom: '1px solid rgba(15, 23, 42, 0.08)' }}>
                 <div>
-                  <span style={{ fontSize: '0.73rem', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#0D9488' }}>
-                    Validación Médica Formal · Reporte #{selectedReport.id}
-                  </span>
-                  <h3 style={{ margin: '0.2rem 0 0.25rem', fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: '1.35rem', color: '#0F172A' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginBottom: '0.3rem' }}>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.11em', textTransform: 'uppercase', color: '#0D9488' }}>
+                      Informe Radiológico · #{selectedReport.id}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        padding: '0.16rem 0.58rem',
+                        borderRadius: '999px',
+                        backgroundColor: 'rgba(15, 23, 42, 0.06)',
+                        color: '#334155',
+                      }}
+                    >
+                      {MODALITY_LABELS[selectedReport.study?.modality] || 'Imagen Médica'}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        padding: '0.16rem 0.58rem',
+                        borderRadius: '999px',
+                        backgroundColor: (PRIORITY_META[priority] || PRIORITY_META.normal).bg,
+                        color: (PRIORITY_META[priority] || PRIORITY_META.normal).color,
+                      }}
+                    >
+                      Prioridad {(PRIORITY_META[priority] || PRIORITY_META.normal).label}
+                    </span>
+                  </div>
+                  <h3 style={{ margin: '0.15rem 0 0.3rem', fontFamily: 'var(--font-display)', fontWeight: 500, fontSize: '1.35rem', color: '#0F172A' }}>
                     {selectedReport.study?.title || 'Informe Diagnóstico'}
                   </h3>
-                  <div style={{ fontSize: '0.82rem', color: '#475569' }}>
-                    Paciente: <strong>{selectedReport.patient?.user?.full_name}</strong> · Céd. {selectedReport.patient?.user?.cedula || '—'}
+                  <div style={{ fontSize: '0.82rem', color: '#475569', display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                    <span>Paciente: <strong>{selectedReport.patient?.user?.full_name}</strong></span>
+                    <span>· Céd. {selectedReport.patient?.user?.cedula || '—'}</span>
+                    <span>· {formatDateTimeCR(selectedReport.created_at || selectedReport.study?.performed_at)}</span>
                   </div>
                 </div>
 
-                {selectedReport.status === 'pending_validation' && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.35rem 0.75rem', borderRadius: '999px', backgroundColor: 'rgba(245, 158, 11, 0.15)', color: '#B45309', fontSize: '0.76rem', fontWeight: 600 }}>
-                    <AlertTriangle size={14} /> Pendiente de firma médica
-                  </span>
-                )}
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem' }}>
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      padding: '0.2rem',
+                      borderRadius: '999px',
+                      backgroundColor: '#F1F5F9',
+                      border: '1px solid rgba(15, 23, 42, 0.08)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('clinical')}
+                      style={{
+                        border: 'none',
+                        borderRadius: '999px',
+                        padding: '0.32rem 0.72rem',
+                        fontSize: '0.74rem',
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.3rem',
+                        backgroundColor: viewMode === 'clinical' ? '#0D9488' : 'transparent',
+                        color: viewMode === 'clinical' ? '#FFFFFF' : '#475569',
+                      }}
+                    >
+                      <FileText size={13} /> Vista Clínica
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('edit')}
+                      style={{
+                        border: 'none',
+                        borderRadius: '999px',
+                        padding: '0.32rem 0.72rem',
+                        fontSize: '0.74rem',
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.3rem',
+                        backgroundColor: viewMode === 'edit' ? '#0D9488' : 'transparent',
+                        color: viewMode === 'edit' ? '#FFFFFF' : '#475569',
+                      }}
+                    >
+                      <Edit3 size={13} /> Editar
+                    </button>
+                  </div>
+                  {hasSaved3D && (
+                    <button
+                      type="button"
+                      onClick={() => setShow3D((v) => !v)}
+                      className="btn-ghost-light"
+                      style={{ padding: '0.36rem 0.72rem', fontSize: '0.76rem', borderRadius: '999px' }}
+                    >
+                      <Box size={14} />
+                      {show3D ? 'Ocultar 3D' : 'Ver Modelo 3D'}
+                    </button>
+                  )}
+                  {selectedReport.study_id && selectedReport.status !== 'approved' && (
+                    <button
+                      type="button"
+                      disabled={regenerating}
+                      onClick={handleRegeneratePreReport}
+                      className="btn-ghost-light"
+                      style={{ padding: '0.36rem 0.72rem', fontSize: '0.76rem', borderRadius: '999px' }}
+                    >
+                      <RefreshCw size={13} />
+                      {regenerating ? 'Generando...' : 'Regenerar Pre-informe IA'}
+                    </button>
+                  )}
+                  {selectedReport.status === 'pending_validation' && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.35rem 0.75rem', borderRadius: '999px', backgroundColor: 'rgba(245, 158, 11, 0.15)', color: '#B45309', fontSize: '0.76rem', fontWeight: 600 }}>
+                      <AlertTriangle size={14} /> Pendiente de firma médica
+                    </span>
+                  )}
+                </div>
               </div>
 
-              <div>
-                <label htmlFor="val-findings" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.35rem' }}>
-                  Hallazgos clínicos
-                </label>
-                <textarea
-                  id="val-findings"
-                  rows={5}
-                  value={findings}
-                  onChange={(e) => setFindings(e.target.value)}
-                  className="higea-input"
-                  style={{ resize: 'vertical', lineHeight: 1.6 }}
-                />
-              </div>
+              {hasSaved3D && show3D && (
+                <div style={{ borderRadius: '16px', overflow: 'hidden', border: '1px solid rgba(13, 148, 136, 0.22)' }}>
+                  <MedicalImaging3DCanvas
+                    mode={saved3DMode || 'xray_thorax'}
+                    region={selectedStudyMeta?.region || selectedStudyMeta?.body_part || 'Abdomen Completo'}
+                    title={`MODELO 3D GUARDADO · ${selectedReport.study?.title || 'Estudio'}`}
+                    kvp={selectedStudyMeta?.kvp || 115}
+                    vps={selectedStudyMeta?.vps_cm_s || 52}
+                    vfd={selectedStudyMeta?.vfd_cm_s || 21}
+                    ir={selectedStudyMeta?.ir || saved3DPathology?.ir || 0.6}
+                    referenceImageUrl={selectedStudyMeta?.image_data_url || null}
+                    referenceLabel={selectedReport.study?.title || 'Placa / Estudio guardado'}
+                    aiBlueprint={
+                      selectedStudyMeta?.ai_blueprint || {
+                        anatomy_mode: saved3DMode || 'xray_thorax',
+                        anatomy_label: selectedReport.study?.title || 'Estudio 3D',
+                        pathology: saved3DPathology,
+                      }
+                    }
+                    height={330}
+                    compact
+                  />
+                </div>
+              )}
 
-              <div>
-                <label htmlFor="val-conclusion" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.35rem' }}>
-                  Conclusión y recomendación médica
-                </label>
-                <textarea
-                  id="val-conclusion"
-                  rows={3}
-                  value={conclusion}
-                  onChange={(e) => setConclusion(e.target.value)}
-                  className="higea-input"
-                  style={{ resize: 'vertical', lineHeight: 1.6 }}
-                />
-              </div>
+              {viewMode === 'clinical' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                  {/* Secciones de Hallazgos */}
+                  {parsedFindingsSections.map((sec, idx) => {
+                    const isClassification = sec.title?.includes('CLASIFICACIÓN');
+                    return (
+                      <div
+                        key={`f-${idx}`}
+                        style={{
+                          padding: '1rem 1.15rem',
+                          borderRadius: '14px',
+                          backgroundColor: isClassification ? 'rgba(13, 148, 136, 0.06)' : '#F8FAFC',
+                          border: isClassification
+                            ? '1px solid rgba(13, 148, 136, 0.25)'
+                            : '1px solid rgba(15, 23, 42, 0.08)',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            letterSpacing: '0.09em',
+                            textTransform: 'uppercase',
+                            color: isClassification ? '#0F766E' : '#0D9488',
+                            marginBottom: '0.45rem',
+                          }}
+                        >
+                          {isClassification ? <Activity size={13} /> : <Stethoscope size={13} />}
+                          {sec.title || 'HALLAZGOS CLÍNICOS'}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: '0.87rem',
+                            lineHeight: 1.65,
+                            color: '#1E293B',
+                            whiteSpace: 'pre-line',
+                          }}
+                        >
+                          {sec.body}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Secciones de Impresión, Recomendaciones y Alertas */}
+                  {parsedConclusionSections.map((sec, idx) => {
+                    const isAlert = sec.title?.includes('ALERTA');
+                    const isRedFlag = sec.title?.includes('ALARMA');
+                    const isImpression = !sec.title || sec.title.includes('IMPRESIÓN');
+                    const bg = isAlert
+                      ? 'rgba(239, 68, 68, 0.07)'
+                      : isRedFlag
+                        ? 'rgba(245, 158, 11, 0.09)'
+                        : isImpression
+                          ? 'rgba(15, 23, 42, 0.035)'
+                          : '#F8FAFC';
+                    const border = isAlert
+                      ? '1px solid rgba(239, 68, 68, 0.28)'
+                      : isRedFlag
+                        ? '1px solid rgba(245, 158, 11, 0.32)'
+                        : isImpression
+                          ? '1px solid rgba(13, 148, 136, 0.28)'
+                          : '1px solid rgba(15, 23, 42, 0.08)';
+                    const headingColor = isAlert ? '#B91C1C' : isRedFlag ? '#B45309' : '#0F766E';
+                    return (
+                      <div
+                        key={`c-${idx}`}
+                        style={{
+                          padding: '1rem 1.15rem',
+                          borderRadius: '14px',
+                          backgroundColor: bg,
+                          border,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            letterSpacing: '0.09em',
+                            textTransform: 'uppercase',
+                            color: headingColor,
+                            marginBottom: '0.45rem',
+                          }}
+                        >
+                          {isAlert || isRedFlag ? <ShieldAlert size={14} /> : <ClipboardList size={13} />}
+                          {sec.title || 'IMPRESIÓN DIAGNÓSTICA'}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: isImpression ? '0.9rem' : '0.86rem',
+                            fontWeight: isImpression ? 500 : 400,
+                            lineHeight: 1.65,
+                            color: isAlert ? '#7F1D1D' : '#0F172A',
+                            whiteSpace: 'pre-line',
+                          }}
+                        >
+                          {sec.body}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('edit')}
+                      className="btn-ghost-light"
+                      style={{ fontSize: '0.78rem', padding: '0.38rem 0.85rem', borderRadius: '999px' }}
+                    >
+                      <Edit3 size={13} />
+                      Editar redacción antes de firmar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label htmlFor="val-findings" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.35rem' }}>
+                      Hallazgos clínicos (Técnica, contexto, lectura sistemática y clasificación)
+                    </label>
+                    <textarea
+                      id="val-findings"
+                      rows={10}
+                      value={findings}
+                      onChange={(e) => setFindings(e.target.value)}
+                      className="higea-input"
+                      style={{ resize: 'vertical', lineHeight: 1.6 }}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="val-conclusion" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.35rem' }}>
+                      Impresión diagnóstica, diferenciales, plan y signos de alarma
+                    </label>
+                    <textarea
+                      id="val-conclusion"
+                      rows={8}
+                      value={conclusion}
+                      onChange={(e) => setConclusion(e.target.value)}
+                      className="higea-input"
+                      style={{ resize: 'vertical', lineHeight: 1.6 }}
+                    />
+                  </div>
+                </>
+              )}
 
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', paddingTop: '0.5rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>

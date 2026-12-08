@@ -22,7 +22,8 @@ function inferPacs3DConfig(study) {
   const title = String(study?.title || '').toLowerCase();
   const sub = String(study?.metadata?.submodality || '').toLowerCase();
   const region = String(study?.metadata?.region || study?.metadata?.body_part || '');
-  const savedMode = study?.metadata?.anatomy_mode || null;
+  const savedMode = study?.metadata?.anatomy_mode || study?.metadata?.ai_blueprint?.anatomy_mode || null;
+  const savedPathology = study?.metadata?.pathology || study?.metadata?.ai_blueprint?.pathology || null;
   const combined = `${title} ${sub} ${region.toLowerCase()}`
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
@@ -30,14 +31,11 @@ function inferPacs3DConfig(study) {
   if (savedMode) {
     return {
       mode: savedMode,
-      region: region || 'Abdomen Completo',
+      region: region || study?.metadata?.ai_blueprint?.general_region || 'Abdomen Completo',
       vps: study?.metadata?.vps_cm_s || 52,
       vfd: study?.metadata?.vfd_cm_s || 21,
-      ir: study?.metadata?.ir || 0.6,
-      gestationalWeeks: study?.metadata?.gestational_weeks || 28,
-      fcf: study?.metadata?.fetal_hr_bpm || 146,
-      presentation: study?.metadata?.presentation || 'Cefálica',
-      pathology: study?.metadata?.pathology || null,
+      ir: study?.metadata?.ir || savedPathology?.ir || 0.6,
+      pathology: savedPathology,
     };
   }
 
@@ -53,15 +51,6 @@ function inferPacs3DConfig(study) {
         vps: study?.metadata?.vps_cm_s || 52,
         vfd: study?.metadata?.vfd_cm_s || 21,
         ir: study?.metadata?.ir || 0.6,
-      };
-    }
-    if (combined.includes('obst') || combined.includes('fetal') || combined.includes('embaraz')) {
-      return {
-        mode: 'ultrasound_obstetric',
-        region: 'Obstétrico',
-        gestationalWeeks: study?.metadata?.gestational_weeks || 28,
-        fcf: study?.metadata?.fetal_hr_bpm || 146,
-        presentation: study?.metadata?.presentation || 'Cefálica',
       };
     }
     return {
@@ -99,9 +88,9 @@ function inferPacs3DConfig(study) {
 
 const SUB_MODALITIES = [
   { id: 'ultrasound_general', modality: 'ultrasound', label: 'Ultrasonido General' },
-  { id: 'ultrasound_obstetric', modality: 'ultrasound', label: 'Ultrasonido Obstétrico' },
   { id: 'ultrasound_doppler', modality: 'ultrasound', label: 'Ultrasonido Doppler' },
   { id: 'xray_digital', modality: 'xray', label: 'Rayos X Digital' },
+  { id: 'ct_abdomen', modality: 'ct', label: 'Tomografía Axial Computarizada (TAC)' },
 ];
 
 export default function ImagingPacsViewerPanel({
@@ -191,7 +180,7 @@ export default function ImagingPacsViewerPanel({
         setStudyTitle(file.name.replace(/\.[^.]+$/, ''));
       }
 
-      // Análisis con IA Higea para extraer anatomía exacta, patologías y pines 3D
+      // Análisis con IA Higea + Visión Computacional Píxel a Píxel
       setAiReconstructing(true);
       try {
         const aiRes = await clinicalApi.runImaging3DReconstruct({
@@ -200,12 +189,20 @@ export default function ImagingPacsViewerPanel({
           extracted_text: extracted.metadata?.rawText || '',
           modality_hint: '',
           image_stats: extracted.imageStats || {},
+          image_data_url: extracted.aiImageDataUrl || extracted.imageDataUrl || null,
+          vision_analysis: extracted.visionAnalysis || null,
         });
         const bp = aiRes?.data;
         if (bp && bp.anatomy_mode) {
           setAiBlueprint((prev) => ({ ...(prev || {}), ...bp }));
-          if (bp.anatomy_mode) setUploadedModeOverride(bp.anatomy_mode);
-          if (bp.anatomy_label) setStudyTitle(bp.anatomy_label);
+          if (bp.anatomy_mode) {
+            setUploadedModeOverride(bp.anatomy_mode);
+            if (bp.anatomy_mode === 'ct_abdomen') setSubModality('ct_abdomen');
+            else if (bp.anatomy_mode === 'ultrasound_doppler') setSubModality('ultrasound_doppler');
+            else if (bp.anatomy_mode === 'ultrasound_general') setSubModality('ultrasound_general');
+            else if (bp.anatomy_mode.startsWith('xray_')) setSubModality('xray_digital');
+          }
+          if (bp.anatomy_label) setStudyTitle(bp.pathology?.title ? `${bp.anatomy_label} — ${bp.pathology.title}` : bp.anatomy_label);
           if (bp.pathology?.clinical_summary) setClinicalNotes(bp.pathology.clinical_summary);
           setFeedback({
             type: 'success',
@@ -253,14 +250,25 @@ export default function ImagingPacsViewerPanel({
     setFeedback(null);
     try {
       const cfg = SUB_MODALITIES.find((m) => m.id === subModality) || SUB_MODALITIES[0];
+      const resolvedMode = uploadedModeOverride || aiBlueprint?.anatomy_mode || pacs3D.mode;
+      const savedPathology = aiBlueprint?.pathology || null;
+      const assignedPatient = patients.find((p) => Number(p.id) === Number(uploadPatientId));
+      const patientDisplayName = assignedPatient?.user?.full_name || `Paciente #${uploadPatientId}`;
       const res = await clinicalApi.createStudy({
         patient_id: Number(uploadPatientId),
-        modality: cfg.modality,
+        modality: resolvedMode === 'ct_abdomen' ? 'ct' : cfg.modality,
         title: studyTitle.trim(),
         metadata: {
           sub_modality: cfg.id,
-          body_part: bodyPart.trim() || cfg.label,
+          submodality: cfg.label,
+          body_part: bodyPart.trim() || aiBlueprint?.xray_region_id || aiBlueprint?.general_region || cfg.label,
+          region: bodyPart.trim() || aiBlueprint?.general_region || aiBlueprint?.xray_region_id || 'Abdomen Completo',
           clinical_indication: clinicalNotes.trim() || null,
+          anatomy_mode: resolvedMode,
+          pathology: savedPathology,
+          ai_blueprint: aiBlueprint || { anatomy_mode: resolvedMode, anatomy_label: studyTitle.trim(), pathology: savedPathology },
+          has_3d_model: true,
+          saved_3d_at: new Date().toISOString(),
           image_data_url: uploadedPreview || null,
           measured_caliper_mm: measuredMm || null,
         },
@@ -269,7 +277,13 @@ export default function ImagingPacsViewerPanel({
       setStudyTitle('');
       setBodyPart('');
       setClinicalNotes('');
-      setFeedback({ type: 'success', text: 'Estudio archivado en el visor PACS. Ya puedes generar el pre-informe IA.' });
+      setUploadedPreview(null);
+      setUploadedModeOverride(null);
+      setAiBlueprint(null);
+      setFeedback({
+        type: 'success',
+        text: `Estudio y modelo 3D guardados en ${patientDisplayName}. Ya puedes generar el pre-informe IA.`,
+      });
       await onDataChanged?.();
       if (createdId) setSelectedStudyId(createdId);
     } catch (err) {
@@ -299,12 +313,15 @@ export default function ImagingPacsViewerPanel({
         study_id: activeStudy.id,
         clinical_notes: notes || activeStudy.title,
       });
+      const out = res?.data?.data || res?.data || {};
+      const prioMap = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
+      const prioLabel = prioMap[out.priority] || out.priority || 'Normal';
+      await onDataChanged?.();
       setFeedback({
         type: 'success',
-        text: `Pre-informe IA generado (prioridad: ${res?.data?.priority || 'normal'}) y enviado a Firma Médica.`,
+        text: `Pre-informe hospitalario IA generado (prioridad: ${prioLabel}) y enviado a Firma Médica.`,
         jumpToValidation: true,
       });
-      onDataChanged?.();
     } catch (err) {
       setFeedback({ type: 'error', text: err?.message || 'No se pudo generar el pre-informe IA.' });
     } finally {
@@ -398,9 +415,14 @@ export default function ImagingPacsViewerPanel({
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.68rem', fontWeight: 700, color: '#0D9488', textTransform: 'uppercase' }}>
                         {st.modality === 'ultrasound' ? <Waves size={12} /> : <Radio size={12} />}
-                        {st.modality === 'ultrasound' ? 'Ultrasonido' : 'Rayos X'}
+                        {st.modality === 'ultrasound' ? 'Ultrasonido' : st.modality === 'ct' ? 'TAC 3D' : 'Rayos X'}
                       </span>
-                      <span style={{ fontSize: '0.66rem', color: '#64748B' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.66rem', color: '#64748B' }}>
+                        {(st.metadata?.has_3d_model || st.metadata?.anatomy_mode) && (
+                          <span style={{ padding: '0.08rem 0.36rem', borderRadius: '6px', backgroundColor: 'rgba(13, 148, 136, 0.14)', color: '#0F766E', fontWeight: 700 }}>
+                            3D
+                          </span>
+                        )}
                         {st.reports?.length || 0} inf.
                       </span>
                     </div>
@@ -435,10 +457,12 @@ export default function ImagingPacsViewerPanel({
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem' }}>
               <div>
                 <div style={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: '#5EEAD4' }}>
-                  VISOR PACS CLÍNICO · {activeStudy ? activeStudy.title : 'Carga una imagen de Ultrasonido o Rayos X'}
+                  VISOR PACS CLÍNICO · {uploadedPreview && (aiBlueprint?.anatomy_label || studyTitle) ? (aiBlueprint?.anatomy_label || studyTitle) : activeStudy ? activeStudy.title : 'Carga una imagen de Ultrasonido o Rayos X'}
                 </div>
                 <div style={{ fontSize: '0.74rem', color: 'rgba(204, 251, 241, 0.74)' }}>
-                  {activeStudy?.patient?.user?.full_name
+                  {uploadedPreview && aiBlueprint?.pathology?.title
+                    ? `${aiBlueprint.pathology.title} · Reconstrucción 2D + 3D sincronizada`
+                    : activeStudy?.patient?.user?.full_name
                     ? `Paciente: ${activeStudy.patient.user.full_name} · ${activeStudy.metadata?.body_part || activeStudy.modality}`
                     : 'Soporta ventana/contraste, negativo para Rayos X, zoom y calibrador en mm'}
                 </div>

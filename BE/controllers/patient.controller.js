@@ -19,7 +19,7 @@ async function getPatientOverview(req, res, next) {
       db.DiagnosticReport.findAll({
         where: { patient_id: patient.id, status: 'approved' }, // Regla crítica RF-07 / RF-10
         include: [
-          { model: db.DiagnosticStudy, as: 'study', attributes: ['id', 'title', 'modality', 'performed_at'] },
+          { model: db.DiagnosticStudy, as: 'study', attributes: ['id', 'title', 'modality', 'performed_at', 'metadata'] },
           { model: db.User, as: 'validator', attributes: ['id', 'full_name', 'specialty'] },
         ],
         order: [['validated_at', 'DESC']],
@@ -56,7 +56,7 @@ async function getApprovedReports(req, res, next) {
     const reports = await db.DiagnosticReport.findAll({
       where: { patient_id: patient.id, status: 'approved' },
       include: [
-        { model: db.DiagnosticStudy, as: 'study', attributes: ['id', 'title', 'modality', 'file_url', 'performed_at'] },
+        { model: db.DiagnosticStudy, as: 'study', attributes: ['id', 'title', 'modality', 'file_url', 'performed_at', 'metadata'] },
         { model: db.User, as: 'validator', attributes: ['id', 'full_name', 'specialty', 'license_number'] },
       ],
       order: [['validated_at', 'DESC']],

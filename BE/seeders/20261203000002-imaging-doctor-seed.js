@@ -96,7 +96,7 @@ module.exports = {
       }
     }
 
-    // 4. Crear estudios demo de Ultrasonido (General, Obstétrico, Doppler) y Rayos X Digital si aún no existen
+    // 4. Crear estudios demo de Ultrasonido (General y Doppler) y Rayos X Digital si aún no existen
     if (patients.length > 0) {
       const p1 = patients[0].id;
       const p2 = patients[1]?.id || p1;
@@ -118,13 +118,13 @@ module.exports = {
         {
           patient_id: p2,
           modality: 'ultrasound',
-          title: 'Ultrasonido Obstétrico + Doppler Arteria Umbilical',
+          title: 'Ultrasonido Doppler Arteria Umbilical',
           status: 'uploaded',
           metadata: JSON.stringify({
-            sub_modality: 'ultrasound_obstetric',
-            body_part: 'Obstétrico / Doppler Feto-Placentario',
-            clinical_indication: 'Control prenatal de crecimiento fetal y flujometría Doppler.',
-            measurements: { dbp_mm: '72', cc_mm: '264', ca_mm: '242', lf_mm: '53', fcf_lpm: '144', ir_umbilical: '0.62' },
+            sub_modality: 'ultrasound_doppler',
+            body_part: 'Doppler Vascular · Arteria Umbilical',
+            clinical_indication: 'Evaluación de flujometría Doppler arterial y resistencia vascular.',
+            measurements: { vps_cm_s: '52', vfd_cm_s: '21', ir_umbilical: '0.62' },
           }),
         },
         {
@@ -176,7 +176,7 @@ module.exports = {
         },
         {
           patient_id: p2,
-          reason: 'Ultrasonido Obstétrico de Control + Biometría Fetal',
+          reason: 'Ultrasonido Abdominal General y Control Hepato-Biliar',
           scheduled_at: yesterday,
           status: 'completed',
           attendance_status: 'present',

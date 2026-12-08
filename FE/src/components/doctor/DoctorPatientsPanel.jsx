@@ -22,9 +22,11 @@ import {
   Activity,
   ShieldCheck,
   User,
+  Box,
 } from 'lucide-react';
 import { clinicalApi } from '../../services/clinicalApi';
 import AddRegisteredPatientModal from './AddRegisteredPatientModal';
+import MedicalImaging3DCanvas from './imaging/MedicalImaging3DCanvas';
 
 const STATUS_BADGE = {
   stable: { label: 'Estable', bg: 'rgba(13, 148, 136, 0.12)', color: '#0F766E' },
@@ -137,7 +139,7 @@ const DENTAL_ORDER_TYPES = {
 };
 
 const IMAGING_MODALITY_LABELS = {
-  ultrasound: 'Ultrasonido (General / Obstétrico / Doppler)',
+  ultrasound: 'Ultrasonido (General / Doppler)',
   xray: 'Rayos X Digital',
 };
 
@@ -183,6 +185,7 @@ export default function DoctorPatientsPanel({
   const [aiBusyId, setAiBusyId] = useState(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editingAreaPatient, setEditingAreaPatient] = useState(null);
+  const [expanded3DStudyId, setExpanded3DStudyId] = useState(null);
 
   // Formularios inline
   const [profileForm, setProfileForm] = useState({
@@ -261,8 +264,9 @@ export default function DoctorPatientsPanel({
     });
   }, [patients, search]);
 
-  // Resumen dental si existe `dentalRecord`
+  // Resumen dental si existe `dentalRecord` (estrictamente oculto para Imágenes Médicas)
   const dentalStats = useMemo(() => {
+    if (isImaging) return null;
     const rec = detail?.dentalRecord;
     if (!rec) return null;
     const teeth = Array.isArray(rec.teeth_json) ? rec.teeth_json : [];
@@ -510,16 +514,23 @@ export default function DoctorPatientsPanel({
         patient_id: detail.id,
         specialty_focus: isDentist
           ? 'Ortodoncia, Odontología y Seguridad Farmacológica en Sillón'
-          : doctorSpecialty || 'Medicina Clínica',
+          : isImaging
+            ? 'Imágenes Médicas (Rayos X Digitales, Ultrasonido, Doppler y TAC)'
+            : doctorSpecialty || 'Medicina Clínica',
         clinical_question: isDentist
           ? 'Genera una valoración ejecutiva exclusivamente odontológica y ortodóntica del paciente destacando seguridad en sillón, alergias, manejo de anestesia y prioridades bucodentales.'
-          : 'Genera una valoración ejecutiva integral del expediente médico destacando riesgos, interacciones y próximos pasos prioritarios.',
+          : isImaging
+            ? 'Genera una valoración ejecutiva exclusivamente de Imágenes Médicas del paciente destacando estudios radiológicos/ecográficos/TAC activos, seguridad de medios de contraste, alergias y seguimiento diagnóstico. No menciones odontología ni otras áreas.'
+            : 'Genera una valoración ejecutiva integral del expediente médico destacando riesgos, interacciones y próximos pasos prioritarios.',
       });
-      const data = res?.data || {};
+      const envelope = res?.data || {};
+      const data = envelope?.data || envelope;
       setAiResult({
         title: isDentist
           ? 'Valoración Odontológica y Ortodóntica IA Higea'
-          : 'Valoración Clínica Integral IA Higea',
+          : isImaging
+            ? 'Valoración de Imágenes Médicas IA Higea'
+            : 'Valoración Clínica Integral IA Higea',
         body: data.direct_answer || data.general_multidisciplinary_advice || 'Evaluación generada.',
         allergyAdvice: data.allergy_advice,
         chronicAdvice: data.chronic_advice,
@@ -1310,31 +1321,82 @@ export default function DoctorPatientsPanel({
                       {(detail.diagnosticStudies || []).length === 0 ? (
                         <p style={{ margin: 0, fontSize: '0.83rem', color: '#64748B' }}>Sin estudios registrados.</p>
                       ) : (
-                        detail.diagnosticStudies.map((st) => (
-                          <div key={st.id} style={{ padding: '0.9rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
-                              <strong style={{ fontSize: '0.86rem', color: '#0F172A' }}>{st.title}</strong>
-                              <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#0F766E', backgroundColor: 'rgba(13,148,136,0.12)', padding: '0.16rem 0.52rem', borderRadius: '999px' }}>
-                                {activeModalities[st.modality] || MODALITY_LABELS[st.modality] || st.modality}
-                              </span>
+                        detail.diagnosticStudies.map((st) => {
+                          const meta = st.metadata || {};
+                          const savedMode = meta.anatomy_mode || meta.ai_blueprint?.anatomy_mode || null;
+                          const savedPath = meta.pathology || meta.ai_blueprint?.pathology || null;
+                          const has3D = Boolean(meta.has_3d_model || savedMode || savedPath);
+                          const isExpanded = expanded3DStudyId === st.id;
+                          return (
+                            <div key={st.id} style={{ padding: '0.9rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
+                                <strong style={{ fontSize: '0.86rem', color: '#0F172A' }}>{st.title}</strong>
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
+                                  {has3D && (
+                                    <span style={{ fontSize: '0.67rem', fontWeight: 700, color: '#0F766E', backgroundColor: 'rgba(13,148,136,0.16)', padding: '0.14rem 0.48rem', borderRadius: '999px' }}>
+                                      Modelo 3D
+                                    </span>
+                                  )}
+                                  <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#0F766E', backgroundColor: 'rgba(13,148,136,0.12)', padding: '0.16rem 0.52rem', borderRadius: '999px' }}>
+                                    {activeModalities[st.modality] || MODALITY_LABELS[st.modality] || st.modality}
+                                  </span>
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.55rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '0.73rem', color: '#64748B' }}>
+                                  {formatDateCR(st.performed_at || st.created_at)} · {st.reports?.length || 0} reporte(s)
+                                </span>
+                                <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
+                                  {has3D && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpanded3DStudyId(isExpanded ? null : st.id)}
+                                      className="btn-ghost-light"
+                                      style={{ padding: '0.3rem 0.68rem', fontSize: '0.73rem', borderRadius: '9px' }}
+                                    >
+                                      <Box size={12} />
+                                      {isExpanded ? 'Ocultar 3D' : 'Ver Modelo 3D'}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={aiBusyId === `study-${st.id}`}
+                                    onClick={() => handleRunRadiologyAi(st)}
+                                    className="btn-ghost-light"
+                                    style={{ padding: '0.3rem 0.68rem', fontSize: '0.73rem', borderRadius: '9px' }}
+                                  >
+                                    <Sparkles size={12} />
+                                    {aiBusyId === `study-${st.id}` ? 'Analizando...' : 'Pre-informe IA'}
+                                  </button>
+                                </div>
+                              </div>
+                              {has3D && isExpanded && (
+                                <div style={{ marginTop: '0.75rem', borderRadius: '14px', overflow: 'hidden' }}>
+                                  <MedicalImaging3DCanvas
+                                    mode={savedMode || 'xray_thorax'}
+                                    region={meta.region || meta.body_part || 'Abdomen Completo'}
+                                    title={`MODELO 3D DEL PACIENTE · ${st.title}`}
+                                    kvp={meta.kvp || 115}
+                                    vps={meta.vps_cm_s || 52}
+                                    vfd={meta.vfd_cm_s || 21}
+                                    ir={meta.ir || savedPath?.ir || 0.6}
+                                    referenceImageUrl={meta.image_data_url || null}
+                                    referenceLabel={st.title}
+                                    aiBlueprint={
+                                      meta.ai_blueprint || {
+                                        anatomy_mode: savedMode || 'xray_thorax',
+                                        anatomy_label: st.title,
+                                        pathology: savedPath,
+                                      }
+                                    }
+                                    height={310}
+                                    compact
+                                  />
+                                </div>
+                              )}
                             </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.55rem', gap: '0.5rem' }}>
-                              <span style={{ fontSize: '0.73rem', color: '#64748B' }}>
-                                {formatDateCR(st.performed_at || st.created_at)} · {st.reports?.length || 0} reporte(s)
-                              </span>
-                              <button
-                                type="button"
-                                disabled={aiBusyId === `study-${st.id}`}
-                                onClick={() => handleRunRadiologyAi(st)}
-                                className="btn-ghost-light"
-                                style={{ padding: '0.3rem 0.68rem', fontSize: '0.73rem', borderRadius: '9px' }}
-                              >
-                                <Sparkles size={12} />
-                                {aiBusyId === `study-${st.id}` ? 'Analizando...' : 'Pre-informe IA'}
-                              </button>
-                            </div>
-                          </div>
-                        ))
+                          );
+                        })
                       )}
                     </div>
                   </div>
