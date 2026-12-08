@@ -323,155 +323,183 @@ button {
   }
 }
 
-/* Double Slider Auth (Login <-> Register) */
-.higea-slider-shell {
+/* ============================================================================
+   HIGEA BIOMETRIC 3D AUTH PORTAL (Light Clinical Frosted-Glass Stage)
+   ============================================================================ */
+.higea-auth-stage {
   position: relative;
   min-height: 100dvh;
   width: 100%;
-  background-color: var(--higea-bg);
-  overflow: hidden;
-}
-
-.higea-slider-pane {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 50%;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: clamp(1.25rem, 3vw, 2.5rem);
-  transition: transform 740ms cubic-bezier(0.65, 0, 0.25, 1), opacity 420ms ease;
-  will-change: transform, opacity;
-}
-
-.higea-slider-pane-inner {
-  width: 100%;
-  max-width: 470px;
-  margin-block: auto;
-}
-
-.higea-slider-pane-register {
-  left: 0;
-  z-index: 2;
-}
-
-.higea-slider-pane-login {
-  left: 50%;
-  z-index: 2;
-}
-
-.higea-slider-shell:not(.is-register) .higea-slider-pane-register {
-  opacity: 0;
-  transform: translate3d(-44px, 0, 0);
-  pointer-events: none;
-}
-
-.higea-slider-shell.is-register .higea-slider-pane-register {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  pointer-events: auto;
-}
-
-.higea-slider-shell:not(.is-register) .higea-slider-pane-login {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  pointer-events: auto;
-}
-
-.higea-slider-shell.is-register .higea-slider-pane-login {
-  opacity: 0;
-  transform: translate3d(44px, 0, 0);
-  pointer-events: none;
-}
-
-.higea-slider-overlay {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 50%;
-  z-index: 10;
-  overflow: hidden;
-  background: linear-gradient(155deg, #0f172a 0%, #102e36 100%);
-  color: #f8fafc;
-  box-shadow: 0 0 60px rgba(15, 23, 42, 0.24);
-  transform: translate3d(0%, 0, 0);
-  transition: transform 760ms cubic-bezier(0.65, 0, 0.25, 1);
-  will-change: transform;
-}
-
-.higea-slider-shell.is-register .higea-slider-overlay {
-  transform: translate3d(100%, 0, 0);
-}
-
-.higea-overlay-panel {
-  position: absolute;
-  inset: 0;
-  padding: clamp(2.25rem, 4.5vw, 3.75rem);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  transition: transform 760ms cubic-bezier(0.65, 0, 0.25, 1), opacity 420ms ease;
-  will-change: transform, opacity;
+  overflow-x: hidden;
+  z-index: 1;
 }
 
-.higea-overlay-for-login {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  pointer-events: auto;
+.higea-auth-topbar {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  padding: 1.05rem clamp(1rem, 2.8vw, 2.5rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  animation: higea-auth-enter-down 540ms var(--ease-out-expo) backwards;
 }
 
-.higea-slider-shell.is-register .higea-overlay-for-login {
-  opacity: 0;
-  transform: translate3d(-24%, 0, 0);
-  pointer-events: none;
+.higea-auth-center-grid {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  width: 100%;
+  padding: 0.75rem clamp(1rem, 2.8vw, 2.5rem) 1.5rem;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 540px) 1fr;
+  align-items: center;
+  gap: clamp(1rem, 2.4vw, 2.4rem);
 }
 
-.higea-overlay-for-register {
-  opacity: 0;
-  transform: translate3d(24%, 0, 0);
-  pointer-events: none;
+.higea-auth-hud-right {
+  justify-self: end;
+  width: 100%;
+  max-width: 295px;
+  animation: higea-hud-enter-right 620ms var(--ease-out-expo) 180ms backwards;
 }
 
-.higea-slider-shell.is-register .higea-overlay-for-register {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  pointer-events: auto;
+.higea-auth-hud-card {
+  border-radius: 22px;
+  padding: 1.15rem 1.2rem;
+  background: rgba(255, 255, 255, 0.66);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 20px 48px -22px rgba(15, 23, 42, 0.14),
+    0 0 0 1px rgba(13, 148, 136, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  color: #0f172a;
+  transition: border-color 240ms ease, transform 240ms var(--ease-out-expo), box-shadow 240ms ease;
 }
 
-@media (max-width: 920px) {
-  .higea-slider-shell {
-    overflow-x: hidden;
-    overflow-y: auto;
-    padding: 1.25rem;
-    display: flex;
-    flex-direction: column;
+.higea-auth-hud-card:hover {
+  border-color: rgba(13, 148, 136, 0.34);
+  box-shadow:
+    0 24px 54px -22px rgba(13, 148, 136, 0.2),
+    0 0 0 1px rgba(13, 148, 136, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.higea-auth-monolith-wrap {
+  grid-column: 2;
+  width: 100%;
+  margin-inline: auto;
+  perspective: 1400px;
+}
+
+.higea-auth-monolith {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(26px) saturate(170%);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 28px 75px -24px rgba(15, 23, 42, 0.18),
+    0 0 0 1px rgba(13, 148, 136, 0.14),
+    inset 0 1px 1px rgba(255, 255, 255, 0.95);
+}
+
+@keyframes higea-auth-enter-down {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes higea-portal-reveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.955) rotateX(5deg);
+    filter: blur(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes higea-hud-enter-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes higea-field-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.higea-portal-reveal {
+  animation: higea-portal-reveal 560ms var(--ease-out-expo) 60ms backwards;
+}
+
+.higea-auth-stagger > * {
+  animation: higea-field-rise 440ms var(--ease-out-expo) backwards;
+}
+.higea-auth-stagger > *:nth-child(1) { animation-delay: 110ms; }
+.higea-auth-stagger > *:nth-child(2) { animation-delay: 165ms; }
+.higea-auth-stagger > *:nth-child(3) { animation-delay: 220ms; }
+.higea-auth-stagger > *:nth-child(4) { animation-delay: 275ms; }
+.higea-auth-stagger > *:nth-child(5) { animation-delay: 330ms; }
+.higea-auth-stagger > *:nth-child(6) { animation-delay: 385ms; }
+
+.higea-auth-footer {
+  animation: higea-field-rise 520ms var(--ease-out-expo) 260ms backwards;
+}
+
+.higea-auth-demo-mobile {
+  display: none;
+}
+
+@media (max-width: 1180px) {
+  .higea-auth-center-grid {
+    grid-template-columns: minmax(0, 520px);
     justify-content: center;
-    align-items: center;
   }
-
-  .higea-slider-overlay {
+  .higea-auth-monolith-wrap {
+    grid-column: 1;
+  }
+  .higea-auth-hud-right {
     display: none;
   }
-
-  .higea-slider-pane {
-    position: relative;
-    left: auto !important;
-    width: 100%;
-    padding: 0;
-    overflow: visible;
+  .higea-auth-demo-mobile {
+    display: block;
   }
+}
 
-  .higea-slider-shell:not(.is-register) .higea-slider-pane-register,
-  .higea-slider-shell.is-register .higea-slider-pane-login {
-    display: none;
-  }
-
-  .higea-slider-shell.is-register .higea-slider-pane-register,
-  .higea-slider-shell:not(.is-register) .higea-slider-pane-login {
-    animation: higea-slide-in-up 360ms var(--ease-out-expo) both;
+@media (max-width: 640px) {
+  .higea-auth-topbar-right {
+    display: none !important;
   }
 }
 
@@ -702,8 +730,8 @@ button {
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-    filter: blur(0);
+    transform: none;
+    filter: none;
   }
 }
 
@@ -715,8 +743,8 @@ button {
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-    filter: blur(0);
+    transform: none;
+    filter: none;
   }
 }
 
@@ -751,13 +779,11 @@ button {
 }
 
 .higea-section-forward {
-  animation: higea-section-forward 460ms var(--ease-out-expo) both;
-  will-change: transform, opacity, filter;
+  animation: higea-section-forward 460ms var(--ease-out-expo) backwards;
 }
 
 .higea-section-backward {
-  animation: higea-section-backward 460ms var(--ease-out-expo) both;
-  will-change: transform, opacity, filter;
+  animation: higea-section-backward 460ms var(--ease-out-expo) backwards;
 }
 
 .higea-header-enter {

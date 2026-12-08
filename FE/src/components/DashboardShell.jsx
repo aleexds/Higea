@@ -80,9 +80,8 @@ export default function DashboardShell({
       <header className="higea-topbar-shell">
         <div
           style={{
-            maxWidth: '1380px',
-            marginInline: 'auto',
-            padding: '0.72rem clamp(1rem, 2.8vw, 2.2rem)',
+            width: '100%',
+            padding: '0.72rem clamp(1rem, 2vw, 2rem)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -236,10 +235,8 @@ export default function DashboardShell({
       <div className="higea-dash-main">
         <div
           style={{
-            maxWidth: '1380px',
             width: '100%',
-            marginInline: 'auto',
-            padding: '1.35rem clamp(1.1rem, 2.8vw, 2.2rem) 0.45rem',
+            padding: '1.25rem clamp(1rem, 2vw, 2rem) 0.45rem',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -331,10 +328,8 @@ export default function DashboardShell({
         <main
           style={{
             flex: 1,
-            padding: '1rem clamp(1.1rem, 2.8vw, 2.2rem) 2.4rem',
-            maxWidth: '1380px',
+            padding: '1rem clamp(1rem, 2vw, 2rem) 2.2rem',
             width: '100%',
-            marginInline: 'auto',
             overflowX: 'clip',
           }}
         >

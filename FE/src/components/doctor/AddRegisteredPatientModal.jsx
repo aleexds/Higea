@@ -14,6 +14,7 @@ import { clinicalApi } from '../../services/clinicalApi';
 const CLINICAL_AREAS = [
   'Odontología y Rehabilitación Oral',
   'Ortodoncia',
+  'Imágenes Médicas',
   'Radiología',
   'Periodoncia',
   'Endodoncia',
@@ -46,6 +47,8 @@ export default function AddRegisteredPatientModal({
 }) {
   const defaultArea = useMemo(() => {
     if (doctorSpecialty && CLINICAL_AREAS.includes(doctorSpecialty)) return doctorSpecialty;
+    if (/im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(doctorSpecialty || '')) return 'Imágenes Médicas';
+    if (/odontolog|ortodon|dent/i.test(doctorSpecialty || '')) return 'Odontología y Rehabilitación Oral';
     return doctorSpecialty || 'Odontología y Rehabilitación Oral';
   }, [doctorSpecialty]);
 
