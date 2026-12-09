@@ -14,6 +14,12 @@ import {
   Waves,
   Radio,
   GitCompareArrows,
+  HeartPulse,
+  Compass,
+  Dumbbell,
+  ClipboardCheck,
+  Camera,
+  TrendingUp,
 } from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
 import DoctorValidationPanel from '../components/doctor/DoctorValidationPanel';
@@ -30,6 +36,13 @@ import ImagingPacsViewerPanel from '../components/doctor/imaging/ImagingPacsView
 import UltrasoundWorkspacePanel from '../components/doctor/imaging/UltrasoundWorkspacePanel';
 import DigitalXrayPanel from '../components/doctor/imaging/DigitalXrayPanel';
 import ImagingLongitudinalComparePanel from '../components/doctor/imaging/ImagingLongitudinalComparePanel';
+import PhysioCommandCenter from '../components/doctor/physio/PhysioCommandCenter';
+import PhysioBodyMap3DPanel from '../components/doctor/physio/PhysioBodyMap3DPanel';
+import PhysioGoniometry3DPanel from '../components/doctor/physio/PhysioGoniometry3DPanel';
+import PhysioExercises3DPanel from '../components/doctor/physio/PhysioExercises3DPanel';
+import PhysioMotionCapturePanel from '../components/doctor/physio/PhysioMotionCapturePanel';
+import PhysioEvolutionComparePanel from '../components/doctor/physio/PhysioEvolutionComparePanel';
+import PhysioSoapPanel from '../components/doctor/physio/PhysioSoapPanel';
 import { clinicalApi } from '../services/clinicalApi';
 import { useAuth } from '../context/AuthContext';
 
@@ -121,6 +134,18 @@ const IMAGING_HEADERS = {
   appointments: { title: 'Agenda de Salas de Imágenes', subtitle: 'Gestiona citas presenciales de ultrasonido y rayos X digitales.' },
 };
 
+const PHYSIO_HEADERS = {
+  overview: { title: 'Fisioterapia · Centro de Mando', subtitle: 'Control de cabinas, evolución funcional EVA/ROM y sesiones de rehabilitación.' },
+  bodymap: { title: 'Mapa Corporal 3D y Dolor EVA', subtitle: 'Evaluación interactiva en 3D de zonas dolorosas, cualidad del dolor y banderas rojas.' },
+  goniometry: { title: 'Goniómetro Biomecánico 3D y Fuerza', subtitle: 'Medición articular AROM/PROM en tiempo real, fuerza Daniels (0/5–5/5) y curva evolutiva.' },
+  exercises: { title: 'Ejercicios Terapéuticos 3D y Plan IA', subtitle: 'Demostración anatómica 3D en 360° y prescripción inteligente personalizada con IA.' },
+  biocam: { title: 'Bio-Cámara IA · Goniometría y Postura en Vivo', subtitle: 'Seguimiento biomecánico de 33 puntos en tiempo real desde cámara web, medición ROM y contador de repeticiones.' },
+  evolution: { title: 'Comparador Evolutivo 3D y Progreso', subtitle: 'Evolución Antes vs. Hoy en mapa corporal 3D, curvas de dolor EVA, ganancia articular ROM y pronóstico IA de alta.' },
+  soap: { title: 'Notas SOAP y Escalas Funcionales', subtitle: 'Registro clínico estructurado (S-O-A-P), agentes físicos aplicados y escalas WOMAC / DASH / ODI.' },
+  patients: { title: 'Pacientes de Fisioterapia', subtitle: 'Cartera de rehabilitación, antecedentes médicos y adición de nuevos pacientes al área.' },
+  appointments: { title: 'Agenda de Cabinas de Fisioterapia', subtitle: 'Gestiona sesiones presenciales de terapia manual, gimnasio terapéutico y controles.' },
+};
+
 const GENERAL_HEADERS = {
   validation: { title: 'Validación y Firma Médica', subtitle: 'Revisa los borradores diagnósticos y autoriza su entrega al Portal del Paciente.' },
   patients: { title: 'Pacientes y Expediente Clínico', subtitle: 'Gestiona órdenes, estudios diagnósticos, pre-informes IA y recetas.' },
@@ -180,8 +205,9 @@ export default function DoctorDashboardPage() {
   const { user } = useAuth();
   const isDentist = useMemo(() => /odontolog|ortodon|dent/i.test(user?.specialty || ''), [user?.specialty]);
   const isImaging = useMemo(() => /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(user?.specialty || ''), [user?.specialty]);
+  const isPhysio = useMemo(() => /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol/i.test(user?.specialty || ''), [user?.specialty]);
 
-  const [activeTab, setActiveTab] = useState(isDentist || isImaging ? 'overview' : 'validation');
+  const [activeTab, setActiveTab] = useState(isDentist || isImaging || isPhysio ? 'overview' : 'validation');
   const [patients, setPatients] = useState([]);
   const [reports, setReports] = useState([]);
   const [studies, setStudies] = useState([]);
@@ -191,6 +217,10 @@ export default function DoctorDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Estado de Fisioterapia sincronizado contra MySQL
+  const [physioRecord, setPhysioRecord] = useState(null);
+  const [savingPhysio, setSavingPhysio] = useState(false);
 
   // Estado sincronizado por paciente contra MySQL (inicia sin paciente asignado para exigir selección previa)
   const [selectedPatientId, setSelectedPatientId] = useState('');
@@ -203,8 +233,8 @@ export default function DoctorDashboardPage() {
   const saveTimerRef = useRef(null);
 
   useEffect(() => {
-    setActiveTab(isDentist || isImaging ? 'overview' : 'validation');
-  }, [isDentist, isImaging]);
+    setActiveTab(isDentist || isImaging || isPhysio ? 'overview' : 'validation');
+  }, [isDentist, isImaging, isPhysio]);
 
   const selectedPatientObj = useMemo(
     () => patients.find((p) => Number(p.id) === Number(selectedPatientId)) || null,
@@ -226,6 +256,9 @@ export default function DoctorDashboardPage() {
       ]);
       const pList = Array.isArray(patientsRes?.data) ? patientsRes.data : [];
       setPatients(pList);
+      if (isPhysio && pList.length > 0) {
+        setSelectedPatientId((prev) => prev || pList[0].id);
+      }
       setReports(Array.isArray(reportsRes?.data) ? reportsRes.data : []);
       setAppointments(Array.isArray(apptsRes?.data) ? apptsRes.data : []);
       setDocuments(Array.isArray(docsRes?.data) ? docsRes.data : []);
@@ -241,6 +274,63 @@ export default function DoctorDashboardPage() {
   useEffect(() => {
     loadAll(false);
   }, [loadAll]);
+
+  // Cargar expediente de Fisioterapia desde MySQL cuando cambia el paciente seleccionado
+  const loadPatientPhysioRecord = useCallback(async (patientId) => {
+    if (!patientId) {
+      setPhysioRecord(null);
+      return;
+    }
+    try {
+      const res = await clinicalApi.getPatientPhysioRecord(Number(patientId));
+      const rec = res?.data?.record;
+      setPhysioRecord(
+        rec || {
+          patient_id: Number(patientId),
+          primary_diagnosis: '',
+          affected_side: 'Derecho',
+          sessions_completed: 0,
+          sessions_planned: 12,
+          eva_rest: 0,
+          eva_load: 0,
+          functional_scale_name: 'WOMAC',
+          functional_score: 0,
+          precautions: '',
+          ai_rehab_summary: '',
+          pain_zones: [],
+          rom_records: [],
+          exercise_plan: [],
+          soap_notes: [],
+        }
+      );
+    } catch {
+      setPhysioRecord(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isPhysio && selectedPatientId) {
+      loadPatientPhysioRecord(selectedPatientId);
+    }
+  }, [isPhysio, selectedPatientId, loadPatientPhysioRecord]);
+
+  const handleSavePhysioRecord = useCallback(
+    async (nextRecord, persistToDb = true) => {
+      setPhysioRecord(nextRecord);
+      if (!persistToDb || !selectedPatientId) return true;
+      setSavingPhysio(true);
+      try {
+        const res = await clinicalApi.savePatientPhysioRecord(Number(selectedPatientId), nextRecord);
+        if (res?.data?.record) setPhysioRecord(res.data.record);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        setSavingPhysio(false);
+      }
+    },
+    [selectedPatientId]
+  );
 
   // Cargar desde MySQL el modelo 3D, odontograma, fotos y plan de costos del paciente seleccionado
   const loadPatientDentalRecord = useCallback(
@@ -461,16 +551,29 @@ export default function DoctorDashboardPage() {
         { id: 'appointments', label: 'Agenda Salas', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
       ];
     }
+    if (isPhysio) {
+      return [
+        { id: 'overview', label: 'Centro de Mando', icon: LayoutDashboard, section: 'Fisioterapia' },
+        { id: 'bodymap', label: 'Mapa Corporal 3D', icon: HeartPulse, section: 'Rehabilitación 3D' },
+        { id: 'goniometry', label: 'Goniómetro 3D', icon: Compass, section: 'Rehabilitación 3D' },
+        { id: 'exercises', label: 'Ejercicios 3D', icon: Dumbbell, section: 'Rehabilitación 3D' },
+        { id: 'biocam', label: 'Bio-Cámara IA', icon: Camera, section: 'Rehabilitación 3D' },
+        { id: 'evolution', label: 'Evolución 3D', icon: TrendingUp, section: 'Evolución Clínica' },
+        { id: 'soap', label: 'Notas SOAP', icon: ClipboardCheck, section: 'Evolución Clínica' },
+        { id: 'patients', label: 'Mis Pacientes', icon: Users, badge: patients.length, section: 'Operación Clínica' },
+        { id: 'appointments', label: 'Agenda Cabinas', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
+      ];
+    }
     return [
       { id: 'validation', label: 'Validación Médica', icon: FileCheck2, badge: pendingReportsCount, badgeTone: 'amber', section: 'Operación Clínica' },
       { id: 'patients', label: 'Mis Pacientes', icon: Users, badge: patients.length, section: 'Operación Clínica' },
       { id: 'appointments', label: 'Agenda de Citas', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
       { id: 'ai', label: 'Asistentes IA', icon: Sparkles, section: 'Apoyo Clínico' },
     ];
-  }, [isDentist, isImaging, pendingReportsCount, patients.length, appointments, studies.length]);
+  }, [isDentist, isImaging, isPhysio, pendingReportsCount, patients.length, appointments, studies.length]);
 
-  const header = (isDentist ? DENTAL_HEADERS : isImaging ? IMAGING_HEADERS : GENERAL_HEADERS)[activeTab] ||
-    (isImaging ? IMAGING_HEADERS.overview : DENTAL_HEADERS.overview);
+  const header = (isDentist ? DENTAL_HEADERS : isImaging ? IMAGING_HEADERS : isPhysio ? PHYSIO_HEADERS : GENERAL_HEADERS)[activeTab] ||
+    (isPhysio ? PHYSIO_HEADERS.overview : isImaging ? IMAGING_HEADERS.overview : DENTAL_HEADERS.overview);
 
   return (
     <DashboardShell
@@ -650,6 +753,80 @@ export default function DoctorDashboardPage() {
 
           {isImaging && activeTab === 'longitudinal' && (
             <ImagingLongitudinalComparePanel patients={patients} studies={studies} />
+          )}
+
+          {isPhysio && activeTab === 'overview' && (
+            <PhysioCommandCenter
+              patients={patients}
+              appointments={appointments}
+              physioRecord={physioRecord}
+              selectedPatient={selectedPatientObj}
+              onNavigate={setActiveTab}
+            />
+          )}
+
+          {isPhysio && activeTab === 'bodymap' && (
+            <PhysioBodyMap3DPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              physioRecord={physioRecord}
+              onSaveRecord={handleSavePhysioRecord}
+              saving={savingPhysio}
+            />
+          )}
+
+          {isPhysio && activeTab === 'goniometry' && (
+            <PhysioGoniometry3DPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              physioRecord={physioRecord}
+              onSaveRecord={handleSavePhysioRecord}
+              saving={savingPhysio}
+            />
+          )}
+
+          {isPhysio && activeTab === 'exercises' && (
+            <PhysioExercises3DPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              physioRecord={physioRecord}
+              onSaveRecord={handleSavePhysioRecord}
+            />
+          )}
+
+          {isPhysio && activeTab === 'biocam' && (
+            <PhysioMotionCapturePanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              physioRecord={physioRecord}
+              onSaveRecord={handleSavePhysioRecord}
+              saving={savingPhysio}
+              onNavigate={setActiveTab}
+            />
+          )}
+
+          {isPhysio && activeTab === 'evolution' && (
+            <PhysioEvolutionComparePanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              physioRecord={physioRecord}
+            />
+          )}
+
+          {isPhysio && activeTab === 'soap' && (
+            <PhysioSoapPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              physioRecord={physioRecord}
+              onSaveRecord={handleSavePhysioRecord}
+              saving={savingPhysio}
+            />
           )}
 
           {activeTab === 'validation' && (

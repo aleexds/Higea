@@ -28,6 +28,7 @@ const DEMO_ACCOUNTS = [
   { label: 'Paciente (Cédula)', name: 'Carlos Morales', identifier: '1-1425-0892', role: 'patient', tag: 'Portal 3D' },
   { label: 'Ortodoncia', name: 'Dra. Elena Ramos', identifier: 'elena.ramos@higea.cr', role: 'doctor_dental', tag: 'Escáner FDI' },
   { label: 'Imágenes Médicas', name: 'Dr. Roberto Méndez', identifier: 'roberto.mendez@higea.cr', role: 'doctor_imaging', tag: 'PACS · RX · US' },
+  { label: 'Fisioterapia', name: 'Licda. Camila Vargas', identifier: 'camila.vargas@higea.cr', role: 'doctor_physio', tag: '3D Rehab' },
   { label: 'Administrador', name: 'Alex Fabián Cubero', identifier: 'admin@higea.cr', role: 'admin', tag: 'Gestión Clínica' },
   { label: 'Auditor Ley 8968', name: 'Lic. Mariana Solís', identifier: 'auditor@higea.cr', role: 'auditor', tag: 'Cumplimiento' },
 ];
@@ -1050,7 +1051,7 @@ export default function AuthSliderPage() {
                     }}
                   >
                     <UserCheck size={13} />
-                    Accesos Demo · 5 Perfiles
+                    Accesos Demo · 6 Perfiles
                   </span>
                 </div>
                 <p style={{ margin: '0 0 0.72rem', fontSize: '0.73rem', color: '#475569', lineHeight: 1.45 }}>

@@ -209,4 +209,68 @@ router.post(
   agentController.imagingRecoverySimulator
 );
 
+// === AGENTES IA DE FISIOTERAPIA Y REHABILITACIÓN FUNCIONAL ===
+router.post(
+  '/physio-rehab-planner',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    diagnosis: { required: false, type: 'string', maxLength: 300 },
+    affected_side: { required: false, type: 'string', maxLength: 40 },
+    eva_rest: { required: false, type: 'number' },
+    eva_load: { required: false, type: 'number' },
+    rom_records: { required: false, type: 'array' },
+    pain_zones: { required: false, type: 'array' },
+    clinical_notes: { required: false, type: 'string', maxLength: 2000 },
+  }),
+  agentController.physioRehabPlanner
+);
+
+router.post(
+  '/physio-soap-assistant',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    diagnosis: { required: false, type: 'string', maxLength: 300 },
+    eva_rest: { required: false, type: 'number' },
+    eva_load: { required: false, type: 'number' },
+    modalities: { required: false, type: 'array' },
+    hep_adherence: { required: false, type: 'number' },
+    therapist_notes: { required: false, type: 'string', maxLength: 2000 },
+  }),
+  agentController.physioSoapAssistant
+);
+
+router.post(
+  '/physio-eva-diagnosis',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    pain_zones: { required: true, type: 'array' },
+    eva_rest: { required: false, type: 'number' },
+    eva_load: { required: false, type: 'number' },
+  }),
+  agentController.physioEvaDiagnosis
+);
+
+router.post(
+  '/physio-voice-eva',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    dictation_text: { required: true, type: 'string', minLength: 6, maxLength: 3000 },
+    existing_pain_zones: { required: false, type: 'array' },
+  }),
+  agentController.physioVoiceEva
+);
+
+router.post(
+  '/physio-recovery-prognosis',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+  }),
+  agentController.physioRecoveryPrognosis
+);
+
 module.exports = router;

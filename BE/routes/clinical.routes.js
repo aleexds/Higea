@@ -32,6 +32,8 @@ router.post(
   clinicalController.assignRegisteredPatient
 );
 router.get('/patients/:id', validateIdParam('id'), clinicalController.getPatientDetail);
+router.get('/patients/:id/physio-record', validateIdParam('id'), clinicalController.getPatientPhysioRecord);
+router.put('/patients/:id/physio-record', validateIdParam('id'), clinicalController.upsertPatientPhysioRecord);
 router.patch(
   '/patients/:id/clinical-profile',
   validateIdParam('id'),

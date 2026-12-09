@@ -15,6 +15,7 @@ const CLINICAL_AREAS = [
   'Odontología y Rehabilitación Oral',
   'Ortodoncia',
   'Imágenes Médicas',
+  'Fisioterapia y Rehabilitación Funcional',
   'Radiología',
   'Periodoncia',
   'Endodoncia',
@@ -47,6 +48,7 @@ export default function AddRegisteredPatientModal({
 }) {
   const defaultArea = useMemo(() => {
     if (doctorSpecialty && CLINICAL_AREAS.includes(doctorSpecialty)) return doctorSpecialty;
+    if (/fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol/i.test(doctorSpecialty || '')) return 'Fisioterapia y Rehabilitación Funcional';
     if (/im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(doctorSpecialty || '')) return 'Imágenes Médicas';
     if (/odontolog|ortodon|dent/i.test(doctorSpecialty || '')) return 'Odontología y Rehabilitación Oral';
     return doctorSpecialty || 'Odontología y Rehabilitación Oral';
