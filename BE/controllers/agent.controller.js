@@ -240,6 +240,85 @@ async function imagingRecoverySimulator(req, res, next) {
   }
 }
 
+async function physioRehabPlanner(req, res, next) {
+  try {
+    const result = await agents.runPhysioRehabPlanner({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      diagnosis: req.body.diagnosis || '',
+      affectedSide: req.body.affected_side || 'Derecho',
+      evaRest: req.body.eva_rest ?? 0,
+      evaLoad: req.body.eva_load ?? 0,
+      romRecords: Array.isArray(req.body.rom_records) ? req.body.rom_records : [],
+      painZones: Array.isArray(req.body.pain_zones) ? req.body.pain_zones : [],
+      clinicalNotes: req.body.clinical_notes || '',
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function physioSoapAssistant(req, res, next) {
+  try {
+    const result = await agents.runPhysioSoapAssistant({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      diagnosis: req.body.diagnosis || '',
+      evaRest: req.body.eva_rest ?? 0,
+      evaLoad: req.body.eva_load ?? 0,
+      latestRom: req.body.latest_rom || null,
+      modalities: Array.isArray(req.body.modalities) ? req.body.modalities : [],
+      hepAdherence: Number(req.body.hep_adherence) || 80,
+      therapistNotes: req.body.therapist_notes || '',
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function physioEvaDiagnosis(req, res, next) {
+  try {
+    const result = await agents.runPhysioEvaDiagnosis({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      painZones: Array.isArray(req.body.pain_zones) ? req.body.pain_zones : [],
+      evaRest: req.body.eva_rest ?? 0,
+      evaLoad: req.body.eva_load ?? 0,
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function physioVoiceEva(req, res, next) {
+  try {
+    const result = await agents.runPhysioVoiceEvaParser({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      dictationText: req.body.dictation_text || '',
+      existingPainZones: Array.isArray(req.body.existing_pain_zones) ? req.body.existing_pain_zones : [],
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function physioRecoveryPrognosis(req, res, next) {
+  try {
+    const result = await agents.runPhysioRecoveryPrognosis({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   radiologyPreAnalysis,
   medicationInteraction,
@@ -258,4 +337,9 @@ module.exports = {
   imaging3DReconstruct,
   imagingLongitudinalCompare,
   imagingRecoverySimulator,
+  physioRehabPlanner,
+  physioSoapAssistant,
+  physioEvaDiagnosis,
+  physioVoiceEva,
+  physioRecoveryPrognosis,
 };

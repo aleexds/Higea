@@ -17,6 +17,14 @@ function isImagingDoctor(user) {
   );
 }
 
+function isPhysioDoctor(user) {
+  return Boolean(
+    user &&
+      !user.roles?.includes('admin') &&
+      /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol/i.test(user.specialty || '')
+  );
+}
+
 function isOtherMedicalBranchText(text) {
   return /tor[aá]cic|pulmon|n[oó]dulo|cardio|renal|hemograma|lip[ií]dic|metab[oó]lic|abdomen|cerebral|hep[aá]tic|gastro|tiroid|neumolog|nefrolog|ecograf[ií]a|radiograf[ií]a\s+(?:de\s+t[oó]rax|digital)|contraste\s+yodado|ultrasonido|obst[eé]tric|doppler|aedf|redf|tibia|peron[eé]|antebrazo|c[uú]bito|pierna|columna\s+(?:lumbar|cervical|tor[aá]cica)|vertebr|\bl[1-5]\b|costal|costilla|senos\s+paranasales|hemosinus|cigom[aá]tic|colelitiasis|ves[ií]cula|lito\s+vesicular|[ií]leo|hidroa[eé]reo|quiste\s+(?:hep[aá]tic|renal|cortical)|hepatorrenal|rayos\s*x|tomograf[ií]a|\btac\b|im[aá]genes\s+m[eé]dicas|traumatolog|extremidades|f[eé]mur|h[uú]mero|rodilla|tobillo|pelvis|creatinina|hba1c/i.test(
     String(text || '')
@@ -48,6 +56,10 @@ function isDentalAreaLabel(area) {
 
 function isImagingAreaLabel(area) {
   return /im[aá]genes|radiolog|ultrasonid|rayos\s*x|doppler/i.test(String(area || ''));
+}
+
+function isPhysioAreaLabel(area) {
+  return /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol/i.test(String(area || ''));
 }
 
 function buildAppointmentSummary(appointments = []) {
@@ -92,6 +104,12 @@ function belongsToDoctorArea(appt, user) {
       return isImagingAreaLabel(appt.medical_area) && !isDentalSpecificText(`${appt.reason || ''} ${appt.preparation_notes || ''}`);
     }
     return Number(appt.doctor_id) === Number(user.id) && !isDentalSpecificText(`${appt.reason || ''} ${appt.preparation_notes || ''}`);
+  }
+  if (isPhysioDoctor(user)) {
+    if (appt.medical_area) {
+      return isPhysioAreaLabel(appt.medical_area);
+    }
+    return Number(appt.doctor_id) === Number(user.id);
   }
   const docSpec = String(user.specialty || '').trim().toLowerCase();
   if (docSpec && appt.medical_area) {
@@ -151,6 +169,17 @@ function scopePatientDetailForDoctor(patientModel, user) {
     json.clinicalOrders = (json.clinicalOrders || []).filter(
       (o) => !isDentalSpecificText(`${o.title || ''} ${o.description || ''}`)
     );
+    json.physioRecord = null;
+  } else if (isPhysioDoctor(user)) {
+    json.dentalRecord = null;
+    json.assigned_areas = (json.assigned_areas || []).filter(isPhysioAreaLabel);
+    json.diagnosticStudies = [];
+    json.diagnosticReports = [];
+    json.clinicalOrders = (json.clinicalOrders || []).filter(
+      (o) => !isDentalSpecificText(`${o.title || ''} ${o.description || ''}`)
+    );
+  } else if (isDentalDoctor(user)) {
+    json.physioRecord = null;
   }
 
   json.appointments = (json.appointments || []).filter((a) => belongsToDoctorArea(a, user));
@@ -239,6 +268,9 @@ async function getMyPatients(req, res, next) {
         json.diagnosticStudies = (json.diagnosticStudies || []).filter(
           (st) => ['ultrasound', 'xray', 'ct', 'mri'].includes(st.modality) && !isDentalStudyRecord(st)
         );
+      } else if (isPhysioDoctor(req.user)) {
+        json.assigned_areas = (json.assigned_areas || []).filter(isPhysioAreaLabel);
+        json.diagnosticStudies = [];
       }
       return json;
     });
@@ -561,6 +593,7 @@ async function getPatientDetail(req, res, next) {
           include: [{ model: db.User, as: 'doctor', attributes: ['id', 'full_name', 'specialty'] }],
         },
         { model: db.DentalRecord, as: 'dentalRecord', required: false },
+        ...(db.PhysioRecord ? [{ model: db.PhysioRecord, as: 'physioRecord', required: false }] : []),
       ],
     });
 
@@ -622,6 +655,7 @@ async function updatePatientClinicalProfile(req, res, next) {
           include: [{ model: db.User, as: 'doctor', attributes: ['id', 'full_name', 'specialty'] }],
         },
         { model: db.DentalRecord, as: 'dentalRecord', required: false },
+        ...(db.PhysioRecord ? [{ model: db.PhysioRecord, as: 'physioRecord', required: false }] : []),
       ],
     });
 
@@ -909,7 +943,9 @@ async function createAppointment(req, res, next) {
       ? 'Ortodoncia'
       : isImagingDoctor(req.user)
         ? 'Imágenes Médicas'
-        : String(req.user.specialty || '').trim() || 'Medicina General';
+        : isPhysioDoctor(req.user)
+          ? 'Fisioterapia y Rehabilitación Funcional'
+          : String(req.user.specialty || '').trim() || 'Medicina General';
 
     const appointment = await db.Appointment.create({
       tenant_id: req.user.tenant_id || patient.tenant_id,
@@ -1153,6 +1189,104 @@ async function upsertPatientDentalRecord(req, res, next) {
   }
 }
 
+function formatPhysioRecord(rec) {
+  if (!rec) return null;
+  return {
+    id: rec.id,
+    patient_id: rec.patient_id,
+    primary_diagnosis: rec.primary_diagnosis || '',
+    affected_side: rec.affected_side || 'Derecho',
+    sessions_completed: Number(rec.sessions_completed) || 0,
+    sessions_planned: Number(rec.sessions_planned) || 12,
+    eva_rest: Number(rec.eva_rest) || 0,
+    eva_load: Number(rec.eva_load) || 0,
+    functional_scale_name: rec.functional_scale_name || 'WOMAC',
+    functional_score: Number(rec.functional_score) || 0,
+    precautions: rec.precautions || '',
+    ai_rehab_summary: rec.ai_rehab_summary || '',
+    pain_zones: Array.isArray(rec.pain_zones_json) ? rec.pain_zones_json : [],
+    rom_records: Array.isArray(rec.rom_records_json) ? rec.rom_records_json : [],
+    exercise_plan: Array.isArray(rec.exercise_plan_json) ? rec.exercise_plan_json : [],
+    soap_notes: Array.isArray(rec.soap_notes_json) ? rec.soap_notes_json : [],
+    updated_at: rec.updated_at,
+  };
+}
+
+async function getPatientPhysioRecord(req, res, next) {
+  try {
+    const patientId = Number(req.params.id);
+    await assertDoctorCanAccessPatient(req.user, patientId);
+
+    const patient = await db.Patient.findByPk(patientId, {
+      include: [{ model: db.User, as: 'user', attributes: ['id', 'full_name', 'cedula'] }],
+    });
+    if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
+
+    const record = await db.PhysioRecord.findOne({ where: { patient_id: patientId } });
+    return res.status(200).json({
+      success: true,
+      data: {
+        has_record: Boolean(record),
+        patient_id: patientId,
+        patient_name: patient.user?.full_name || null,
+        record: formatPhysioRecord(record),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function upsertPatientPhysioRecord(req, res, next) {
+  try {
+    const patientId = Number(req.params.id);
+    await assertDoctorCanAccessPatient(req.user, patientId);
+
+    const patient = await db.Patient.findByPk(patientId);
+    if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
+
+    const existing = await db.PhysioRecord.findOne({ where: { patient_id: patientId } });
+    const payload = {
+      patient_id: patientId,
+      tenant_id: req.user.tenant_id || patient.tenant_id || 1,
+      doctor_id: req.user.id,
+      primary_diagnosis: req.body.primary_diagnosis !== undefined ? req.body.primary_diagnosis : existing?.primary_diagnosis || '',
+      affected_side: req.body.affected_side !== undefined ? req.body.affected_side : existing?.affected_side || 'Derecho',
+      sessions_completed: req.body.sessions_completed !== undefined ? Number(req.body.sessions_completed) : existing?.sessions_completed ?? 0,
+      sessions_planned: req.body.sessions_planned !== undefined ? Number(req.body.sessions_planned) : existing?.sessions_planned ?? 12,
+      eva_rest: req.body.eva_rest !== undefined ? Number(req.body.eva_rest) : existing?.eva_rest ?? 0,
+      eva_load: req.body.eva_load !== undefined ? Number(req.body.eva_load) : existing?.eva_load ?? 0,
+      functional_scale_name: req.body.functional_scale_name !== undefined ? req.body.functional_scale_name : existing?.functional_scale_name || 'WOMAC',
+      functional_score: req.body.functional_score !== undefined ? Number(req.body.functional_score) : existing?.functional_score ?? 0,
+      precautions: req.body.precautions !== undefined ? req.body.precautions : existing?.precautions || '',
+      ai_rehab_summary: req.body.ai_rehab_summary !== undefined ? req.body.ai_rehab_summary : existing?.ai_rehab_summary || '',
+      pain_zones_json: Array.isArray(req.body.pain_zones) ? req.body.pain_zones : existing?.pain_zones_json || [],
+      rom_records_json: Array.isArray(req.body.rom_records) ? req.body.rom_records : existing?.rom_records_json || [],
+      exercise_plan_json: Array.isArray(req.body.exercise_plan) ? req.body.exercise_plan : existing?.exercise_plan_json || [],
+      soap_notes_json: Array.isArray(req.body.soap_notes) ? req.body.soap_notes : existing?.soap_notes_json || [],
+    };
+
+    let saved;
+    if (existing) {
+      await existing.update(payload);
+      saved = existing;
+    } else {
+      saved = await db.PhysioRecord.create(payload);
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        has_record: true,
+        patient_id: patientId,
+        record: formatPhysioRecord(saved),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   listClinicDoctors,
   getMyPatients,
@@ -1162,6 +1296,8 @@ module.exports = {
   updatePatientClinicalProfile,
   getPatientDentalRecord,
   upsertPatientDentalRecord,
+  getPatientPhysioRecord,
+  upsertPatientPhysioRecord,
   listReports,
   createClinicalOrder,
   listDiagnosticStudies,

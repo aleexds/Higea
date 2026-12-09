@@ -267,4 +267,59 @@ export const clinicalApi = {
         },
       })
     ),
+
+  // Expediente y Agentes IA de Fisioterapia y Rehabilitación Funcional
+  getPatientPhysioRecord: (patientId) => apiRequest(`/clinical/patients/${patientId}/physio-record`),
+  savePatientPhysioRecord: (patientId, payload) =>
+    apiRequest(`/clinical/patients/${patientId}/physio-record`, {
+      method: 'PUT',
+      body: payload,
+    }),
+  runPhysioRehabPlanner: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/physio-rehab-planner', {
+        method: 'POST',
+        body: {
+          ...payload,
+          patient_id: Number(payload.patient_id),
+        },
+      })
+    ),
+  runPhysioSoapAssistant: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/physio-soap-assistant', {
+        method: 'POST',
+        body: {
+          ...payload,
+          patient_id: Number(payload.patient_id),
+        },
+      })
+    ),
+  runPhysioEvaDiagnosis: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/physio-eva-diagnosis', {
+        method: 'POST',
+        body: {
+          ...payload,
+          patient_id: Number(payload.patient_id),
+        },
+      })
+    ),
+  runPhysioVoiceEva: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/physio-voice-eva', {
+        method: 'POST',
+        body: {
+          ...payload,
+          patient_id: Number(payload.patient_id),
+        },
+      })
+    ),
+  runPhysioRecoveryPrognosis: async ({ patient_id }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/physio-recovery-prognosis', {
+        method: 'POST',
+        body: { patient_id: Number(patient_id) },
+      })
+    ),
 };

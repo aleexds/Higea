@@ -18,6 +18,7 @@ const {
 const { runMultidisciplinaryClinicalAdvisor } = require('./multidisciplinaryAdvisor.agent');
 const { runImaging3DReconstruct } = require('./imaging3d.agent');
 const { runImagingLongitudinalCompare, runImagingRecoverySimulator } = require('./imagingLongitudinal.agent');
+const { runPhysioRehabPlanner, runPhysioSoapAssistant, runPhysioEvaDiagnosis, runPhysioVoiceEvaParser, runPhysioRecoveryPrognosis } = require('./physio.agent');
 
 module.exports = {
   runRadiologyPreAnalysis,
@@ -37,4 +38,9 @@ module.exports = {
   runImaging3DReconstruct,
   runImagingLongitudinalCompare,
   runImagingRecoverySimulator,
+  runPhysioRehabPlanner,
+  runPhysioSoapAssistant,
+  runPhysioEvaDiagnosis,
+  runPhysioVoiceEvaParser,
+  runPhysioRecoveryPrognosis,
 };

@@ -162,6 +162,7 @@ export default function DoctorPatientsPanel({
 }) {
   const isDentist = useMemo(() => /odontolog|ortodon|dent/i.test(doctorSpecialty || ''), [doctorSpecialty]);
   const isImaging = useMemo(() => /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(doctorSpecialty || ''), [doctorSpecialty]);
+  const isPhysio = useMemo(() => /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol|terapia\s+f[ií]sica/i.test(doctorSpecialty || ''), [doctorSpecialty]);
   const activeModalities = isDentist
     ? DENTAL_MODALITY_LABELS
     : isImaging
@@ -264,9 +265,9 @@ export default function DoctorPatientsPanel({
     });
   }, [patients, search]);
 
-  // Resumen dental si existe `dentalRecord` (estrictamente oculto para Imágenes Médicas)
+  // Resumen dental si existe `dentalRecord` (estrictamente oculto para Imágenes Médicas y Fisioterapia)
   const dentalStats = useMemo(() => {
-    if (isImaging) return null;
+    if (isImaging || isPhysio) return null;
     const rec = detail?.dentalRecord;
     if (!rec) return null;
     const teeth = Array.isArray(rec.teeth_json) ? rec.teeth_json : [];
@@ -516,12 +517,16 @@ export default function DoctorPatientsPanel({
           ? 'Ortodoncia, Odontología y Seguridad Farmacológica en Sillón'
           : isImaging
             ? 'Imágenes Médicas (Rayos X Digitales, Ultrasonido, Doppler y TAC)'
-            : doctorSpecialty || 'Medicina Clínica',
+            : isPhysio
+              ? 'Fisioterapia y Rehabilitación Funcional'
+              : doctorSpecialty || 'Medicina Clínica',
         clinical_question: isDentist
           ? 'Genera una valoración ejecutiva exclusivamente odontológica y ortodóntica del paciente destacando seguridad en sillón, alergias, manejo de anestesia y prioridades bucodentales.'
           : isImaging
             ? 'Genera una valoración ejecutiva exclusivamente de Imágenes Médicas del paciente destacando estudios radiológicos/ecográficos/TAC activos, seguridad de medios de contraste, alergias y seguimiento diagnóstico. No menciones odontología ni otras áreas.'
-            : 'Genera una valoración ejecutiva integral del expediente médico destacando riesgos, interacciones y próximos pasos prioritarios.',
+            : isPhysio
+              ? 'Genera una valoración ejecutiva exclusivamente de Fisioterapia y Rehabilitación Funcional del paciente destacando dolor EVA, mapa corporal, seguridad cardiopulmonar/alergias en sesión y prioridades terapéuticas. No menciones odontología ni imágenes médicas.'
+              : 'Genera una valoración ejecutiva integral del expediente médico destacando riesgos, interacciones y próximos pasos prioritarios.',
       });
       const envelope = res?.data || {};
       const data = envelope?.data || envelope;
@@ -530,7 +535,9 @@ export default function DoctorPatientsPanel({
           ? 'Valoración Odontológica y Ortodóntica IA Higea'
           : isImaging
             ? 'Valoración de Imágenes Médicas IA Higea'
-            : 'Valoración Clínica Integral IA Higea',
+            : isPhysio
+              ? 'Valoración de Fisioterapia y Rehabilitación IA Higea'
+              : 'Valoración Clínica Integral IA Higea',
         body: data.direct_answer || data.general_multidisciplinary_advice || 'Evaluación generada.',
         allergyAdvice: data.allergy_advice,
         chronicAdvice: data.chronic_advice,
@@ -1141,6 +1148,27 @@ export default function DoctorPatientsPanel({
                           </div>
                         )}
                       </div>
+                    ) : isPhysio ? (
+                      <div className="higea-card" style={{ padding: '1.1rem' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
+                          <HeartPulse size={14} /> Expediente Fisioterapia 3D
+                        </div>
+                        {detail.physioRecord ? (
+                          <div style={{ marginTop: '0.28rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                            <div className="higea-tabular" style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0F172A' }}>
+                              EVA Reposo {detail.physioRecord.eva_rest ?? 0}/10 · Carga {detail.physioRecord.eva_load ?? 0}/10
+                            </div>
+                            <div style={{ fontSize: '0.76rem', color: '#475569' }}>
+                              {(detail.physioRecord.pain_zones_json || []).length} zona(s) dolorosa(s) ·{' '}
+                              {(detail.physioRecord.exercise_plan_json || []).length} ejercicio(s) 3D
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: '0.82rem', color: '#64748B', marginTop: '0.3rem' }}>
+                            Sin evaluación de mapa corporal 3D guardada todavía.
+                          </div>
+                        )}
+                      </div>
                     ) : (
                       <div className="higea-card" style={{ padding: '1.1rem' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
@@ -1160,7 +1188,7 @@ export default function DoctorPatientsPanel({
 
                     <div className="higea-card" style={{ padding: '1.1rem' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
-                        <Calendar size={14} /> Citas y Asistencia ({isDentist ? 'Ortodoncia' : isImaging ? 'Imágenes Médicas' : 'Tu Área'})
+                        <Calendar size={14} /> Citas y Asistencia ({isDentist ? 'Ortodoncia' : isImaging ? 'Imágenes Médicas' : isPhysio ? 'Fisioterapia' : 'Tu Área'})
                       </div>
                       {detail.appointment_summary ? (
                         <div style={{ marginTop: '0.28rem', display: 'flex', flexDirection: 'column', gap: '0.22rem' }}>
