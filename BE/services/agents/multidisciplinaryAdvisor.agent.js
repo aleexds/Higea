@@ -41,6 +41,22 @@ function isPhysioAreaName(area) {
   return /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol|terapia\s+f[ií]sica/i.test(String(area || ''));
 }
 
+function isNutritionAreaName(area) {
+  return /nutrici[oó]n|diet[eé]t|metabolis/i.test(String(area || ''));
+}
+
+const NUTRITION_DOCTOR_SYSTEM_PROMPT = `Eres el Especialista Clínico en Nutrición Clínica y Metabolismo de Higea Costa Rica.
+Tu alcance es ESTRICTAMENTE de Nutrición Clínica, Metabolismo, Antropometría, Composición Corporal, Dietoterapia, Alergias/Intolerancias Alimentarias, Biomarcadores Nutricionales e Interacciones Fármaco-Nutriente.
+
+REGLAS CLÍNICAS ESTRICTAS DE PRIVACIDAD Y ESPECIALIDAD:
+1. Trabaja EXCLUSIVAMENTE dentro del ámbito de Nutrición Clínica y Metabolismo. PROHIBIDO mencionar, inferir u opinar sobre odontología, ortodoncia, dientes, sillón dental, profilaxis bucal, rayos X, ultrasonido, TAC o fisioterapia/goniometría.
+2. Utiliza las alergias, condiciones sistémicas (ej. diabetes tipo 2, hipertensión, dislipidemia, asma) y medicamentos activos del paciente ÚNICAMENTE para evaluar dietoterapia, carga glucémica, alergias/intolerancias alimentarias e interacciones fármaco-nutriente (ej. metformina y vitamina B12, estatinas y coenzima Q10, anticoagulantes y vitamina K).
+3. NUNCA inventes alergias, diagnósticos ni medicamentos que no figuren en el expediente proporcionado.
+4. Si un campo indica "Ninguna registrada" / "Sin medicación activa", indícalo brevemente sin generar alertas falsas.
+5. En "specialist_recommendations", incluye ÚNICAMENTE subáreas de nutrición clínica (ej. Nutrición Metabólica, Dietoterapia Clínica, Farmaconutrición, Educación Alimentaria y Composición Corporal).
+6. Redacta en español clínico claro y profesional de Costa Rica en texto plano (sin Markdown, sin asteriscos ni viñetas con guiones).
+7. Responde EXCLUSIVAMENTE con un objeto JSON válido (sin markdown extra) con las claves exactas solicitadas.`;
+
 const PHYSIO_DOCTOR_SYSTEM_PROMPT = `Eres el Especialista Clínico en Fisioterapia y Rehabilitación Funcional de Higea Costa Rica.
 Tu alcance es ESTRICTAMENTE de Fisioterapia, Biomecánica, Terapia Manual, Ejercicio Terapéutico, Control Motor, Goniometría (ROM), Escala EVA y seguridad cardiopulmonar/musculoesquelética durante sesiones de rehabilitación.
 
@@ -116,12 +132,14 @@ function calcAgeYears(dateOfBirth) {
 async function loadFullPatientDossier(patientId, { callerScope = 'general' } = {}) {
   const includeDental = callerScope === 'dental' || callerScope === 'general';
   const includePhysio = callerScope === 'physio';
+  const includeNutrition = callerScope === 'nutrition';
   const patient = await db.Patient.findByPk(patientId, {
     include: [
       { model: db.User, as: 'user', attributes: ['id', 'full_name', 'cedula', 'phone', 'email'] },
       { model: db.Medication, as: 'medications', where: { status: 'active' }, required: false },
       ...(includeDental ? [{ model: db.DentalRecord, as: 'dentalRecord', required: false }] : []),
       ...(includePhysio && db.PhysioRecord ? [{ model: db.PhysioRecord, as: 'physioRecord', required: false }] : []),
+      ...(includeNutrition && db.NutritionRecord ? [{ model: db.NutritionRecord, as: 'nutritionRecord', required: false }] : []),
     ],
   });
   if (!patient) {
@@ -129,7 +147,7 @@ async function loadFullPatientDossier(patientId, { callerScope = 'general' } = {
   }
 
   const [recentReports, recentAppointments, recentStudies] = await Promise.all([
-    callerScope === 'physio'
+    callerScope === 'physio' || callerScope === 'nutrition'
       ? Promise.resolve([])
       : db.DiagnosticReport.findAll({
           where: { patient_id: patient.id },
@@ -236,6 +254,26 @@ async function loadFullPatientDossier(patientId, { callerScope = 'general' } = {
               rom_records: Array.isArray(patient.physioRecord.rom_records_json) ? patient.physioRecord.rom_records_json.slice(-6) : [],
               exercise_plan_count: Array.isArray(patient.physioRecord.exercise_plan_json) ? patient.physioRecord.exercise_plan_json.length : 0,
               ai_rehab_summary: patient.physioRecord.ai_rehab_summary || null,
+            }
+          : null,
+      nutrition_summary:
+        includeNutrition && patient.nutritionRecord
+          ? {
+              primary_goal: patient.nutritionRecord.primary_goal || null,
+              dietary_pattern: patient.nutritionRecord.dietary_pattern || null,
+              weight_kg: Number(patient.nutritionRecord.weight_kg) || null,
+              height_cm: Number(patient.nutritionRecord.height_cm) || null,
+              waist_cm: Number(patient.nutritionRecord.waist_cm) || null,
+              body_fat_pct: Number(patient.nutritionRecord.body_fat_pct) || null,
+              muscle_mass_pct: Number(patient.nutritionRecord.muscle_mass_pct) || null,
+              visceral_fat_level: Number(patient.nutritionRecord.visceral_fat_level) || null,
+              kcal_target: Number(patient.nutritionRecord.kcal_target) || null,
+              protein_g: Number(patient.nutritionRecord.protein_g) || null,
+              carbs_g: Number(patient.nutritionRecord.carbs_g) || null,
+              fat_g: Number(patient.nutritionRecord.fat_g) || null,
+              allergies_intolerances: patient.nutritionRecord.allergies_intolerances || null,
+              biochemical_markers: patient.nutritionRecord.biochemical_markers_json || {},
+              ai_nutrition_summary: patient.nutritionRecord.ai_nutrition_summary || null,
             }
           : null,
       imaging_studies: imagingStudiesSummary,
@@ -352,21 +390,24 @@ async function generatePersonalizedClinicalAdvice({
     callerScope ||
     (dentalOnly === true
       ? 'dental'
-      : /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol|terapia\s+f[ií]sica/i.test(specialtyFocus || '')
-        ? 'physio'
-        : /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(specialtyFocus || '')
-          ? 'imaging'
-          : /odontolog|ortodon|dent|periodon|endodon|rehabilitaci[oó]n oral/i.test(specialtyFocus || '')
-            ? 'dental'
-            : 'general');
+      : /nutrici[oó]n|diet[eé]t|metabolis/i.test(specialtyFocus || '')
+        ? 'nutrition'
+        : /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol|terapia\s+f[ií]sica/i.test(specialtyFocus || '')
+          ? 'physio'
+          : /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(specialtyFocus || '')
+            ? 'imaging'
+            : /odontolog|ortodon|dent|periodon|endodon|rehabilitaci[oó]n oral/i.test(specialtyFocus || '')
+              ? 'dental'
+              : 'general');
 
   const isDentalScope = effectiveScope === 'dental';
   const isImagingScope = effectiveScope === 'imaging';
   const isPhysioScope = effectiveScope === 'physio';
+  const isNutritionScope = effectiveScope === 'nutrition';
 
   const { patient, dossier } = await loadFullPatientDossier(patientId, { callerScope: effectiveScope });
 
-  const normalizedTeeth = isImagingScope || isPhysioScope
+  const normalizedTeeth = isImagingScope || isPhysioScope || isNutritionScope
     ? []
     : Array.isArray(teethFindings) && teethFindings.length > 0
       ? teethFindings.map((t) => ({
@@ -378,7 +419,7 @@ async function generatePersonalizedClinicalAdvice({
         }))
       : dossier.dental_summary?.flagged_teeth || [];
 
-  const proceduresList = isImagingScope || isPhysioScope
+  const proceduresList = isImagingScope || isPhysioScope || isNutritionScope
     ? []
     : Array.isArray(plannedProcedures) && plannedProcedures.length > 0
       ? plannedProcedures
@@ -390,9 +431,11 @@ async function generatePersonalizedClinicalAdvice({
       ? dossier.assigned_areas.filter(isImagingAreaName)
       : isPhysioScope
         ? dossier.assigned_areas.filter(isPhysioAreaName)
-        : dossier.assigned_areas;
+        : isNutritionScope
+          ? dossier.assigned_areas.filter(isNutritionAreaName)
+          : dossier.assigned_areas;
 
-  const scopedReports = isPhysioScope
+  const scopedReports = isPhysioScope || isNutritionScope
     ? []
     : isDentalScope
       ? dossier.recent_reports.filter(
@@ -428,14 +471,21 @@ async function generatePersonalizedClinicalAdvice({
               (!a.medical_area || isPhysioAreaName(a.medical_area)) &&
               !isDentalSpecificText(a.reason)
           )
-        : dossier.recent_appointments;
+        : isNutritionScope
+          ? dossier.recent_appointments.filter(
+              (a) =>
+                (!a.medical_area || isNutritionAreaName(a.medical_area)) &&
+                !isDentalSpecificText(a.reason)
+            )
+          : dossier.recent_appointments;
 
   const scopedDossier = {
     ...dossier,
     assigned_areas: scopedAreas,
-    dental_summary: isImagingScope || isPhysioScope ? null : dossier.dental_summary,
+    dental_summary: isImagingScope || isPhysioScope || isNutritionScope ? null : dossier.dental_summary,
     physio_summary: isPhysioScope ? dossier.physio_summary : null,
-    imaging_studies: isDentalScope || isPhysioScope ? [] : dossier.imaging_studies,
+    nutrition_summary: isNutritionScope ? dossier.nutrition_summary : null,
+    imaging_studies: isDentalScope || isPhysioScope || isNutritionScope ? [] : dossier.imaging_studies,
     recent_reports: scopedReports,
     recent_appointments: scopedAppointments,
   };
@@ -446,7 +496,26 @@ async function generatePersonalizedClinicalAdvice({
     fallbackPatientExplanation
   );
 
-  const contextPayload = isPhysioScope
+  const contextPayload = isNutritionScope
+    ? {
+        paciente: {
+          nombre: dossier.full_name,
+          edad_anos: dossier.age_years,
+          sexo: dossier.gender,
+          tipo_sangre: dossier.blood_type,
+          estado_clinico: dossier.clinical_status,
+          areas_asignadas: scopedAreas,
+          seguro: dossier.insurance_info,
+        },
+        alergias_e_intolerancias: dossier.allergies,
+        condiciones_cronicas_metabolicas: dossier.chronic_conditions,
+        medicacion_activa_para_farmaconutricion: dossier.active_medications,
+        expediente_nutricion: dossier.nutrition_summary,
+        citas_de_nutricion: scopedAppointments,
+        enfoque_solicitado: specialtyFocus,
+        pregunta_del_especialista: clinicalQuestion || null,
+      }
+    : isPhysioScope
     ? {
         paciente: {
           nombre: dossier.full_name,
@@ -507,7 +576,26 @@ async function generatePersonalizedClinicalAdvice({
           pregunta_del_especialista: clinicalQuestion || null,
         };
 
-  const userPrompt = isPhysioScope
+  const userPrompt = isNutritionScope
+    ? `Analiza el expediente del paciente y genera una valoración clínica enfocada EXCLUSIVAMENTE en Nutrición Clínica y Metabolismo (antropometría, composición corporal, dietoterapia, carga glucémica, biomarcadores e interacciones fármaco-nutriente). PROHIBIDO mencionar odontología, sillón dental, rayos X, ultrasonido o fisioterapia.
+
+EXPEDIENTE DE NUTRICIÓN CLÍNICA (JSON):
+${JSON.stringify(contextPayload, null, 2)}
+
+Devuelve EXCLUSIVAMENTE un objeto JSON con exactamente estas claves (en español claro y texto plano sin Markdown):
+{
+  "allergy_advice": "Consejo breve (máx 28 palabras) sobre alergias o intolerancias alimentarias registradas y sustituciones seguras. Si no tiene alergias alimentarias, indícalo brevemente.",
+  "chronic_advice": "Consejo breve (máx 28 palabras) sobre cómo sus condiciones crónicas (ej. diabetes, dislipidemia, asma) guían el plan nutricional, fibra y carga glucémica.",
+  "medication_advice": "Consejo breve (máx 28 palabras) sobre interacciones fármaco-nutriente con su medicación activa (ej. metformina y vitamina B12). Si no toma medicamentos, indícalo brevemente.",
+  "general_multidisciplinary_advice": "Síntesis clínica exclusivamente de Nutrición Clínica y Metabolismo (2 a 3 frases) resumiendo composición corporal, metas calóricas y prioridades dietoterapéuticas.",
+  "patient_explanation": "Explicación clara y motivadora para el paciente (2 a 3 frases) sobre su plan alimentario y hábitos metabólicos.",
+  "specialist_recommendations": [
+    { "specialty": "Subárea exclusiva de Nutrición (ej. Nutrición Metabólica, Dietoterapia Clínica, Farmaconutrición, Educación Alimentaria)", "priority": "alta | media | preventiva", "recommendation": "Recomendación nutricional concreta y accionable" }
+  ],
+  "red_flags": ["Alerta metabólica o nutricional relevante si existe, máx 3 elementos"],
+  "direct_answer": "Valoración ejecutiva directa y estructurada exclusivamente para el nutricionista clínico tratante."
+}`
+    : isPhysioScope
     ? `Analiza el expediente del paciente y genera una valoración clínica enfocada EXCLUSIVAMENTE en Fisioterapia y Rehabilitación Funcional (mapa corporal EVA, goniometría, terapia manual, ejercicio terapéutico y seguridad física/respiratoria). PROHIBIDO mencionar odontología, citas dentales, sillón dental, presupuestos dentales, rayos X o ultrasonido.
 
 EXPEDIENTE DE FISIOTERAPIA (JSON):
@@ -567,13 +655,15 @@ Devuelve EXCLUSIVAMENTE un objeto JSON con exactamente estas claves:
 }`;
 
   const llm = await callLLM({
-    systemPrompt: isPhysioScope
-      ? PHYSIO_DOCTOR_SYSTEM_PROMPT
-      : isDentalScope
-        ? ORTHODONTICS_DENTAL_SYSTEM_PROMPT
-        : isImagingScope
-          ? IMAGING_DOCTOR_SYSTEM_PROMPT
-          : MULTIDISCIPLINARY_DOCTOR_SYSTEM_PROMPT,
+    systemPrompt: isNutritionScope
+      ? NUTRITION_DOCTOR_SYSTEM_PROMPT
+      : isPhysioScope
+        ? PHYSIO_DOCTOR_SYSTEM_PROMPT
+        : isDentalScope
+          ? ORTHODONTICS_DENTAL_SYSTEM_PROMPT
+          : isImagingScope
+            ? IMAGING_DOCTOR_SYSTEM_PROMPT
+            : MULTIDISCIPLINARY_DOCTOR_SYSTEM_PROMPT,
     userPrompt,
     responseJson: true,
     temperature: 0.2,
@@ -602,13 +692,15 @@ Devuelve EXCLUSIVAMENTE un objeto JSON con exactamente estas claves:
         ? parsed.specialist_recommendations.slice(0, 5).map((r) => ({
             specialty: String(
               r?.specialty ||
-                (isPhysioScope
-                  ? 'Fisioterapia y Rehabilitación Funcional'
-                  : isImagingScope
-                    ? 'Imágenes Médicas'
-                    : isDentalScope
-                      ? 'Odontología'
-                      : 'Medicina General')
+                (isNutritionScope
+                  ? 'Nutrición Clínica y Metabolismo'
+                  : isPhysioScope
+                    ? 'Fisioterapia y Rehabilitación Funcional'
+                    : isImagingScope
+                      ? 'Imágenes Médicas'
+                      : isDentalScope
+                        ? 'Odontología'
+                        : 'Medicina General')
             ),
             priority: ['alta', 'media', 'preventiva'].includes(String(r?.priority || '').toLowerCase())
               ? String(r.priority).toLowerCase()
@@ -664,25 +756,30 @@ async function runMultidisciplinaryClinicalAdvisor({
       const isCallerDental = !isAdmin && /odontolog|ortodon|dent/i.test(user?.specialty || '');
       const isCallerImaging = !isAdmin && /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(user?.specialty || '');
       const isCallerPhysio = !isAdmin && /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol|terapia\s+f[ií]sica/i.test(user?.specialty || '');
+      const isCallerNutrition = !isAdmin && /nutrici[oó]n|diet[eé]t|metabolis/i.test(user?.specialty || '');
       const callerScope = isCallerDental
         ? 'dental'
         : isCallerImaging
           ? 'imaging'
           : isCallerPhysio
             ? 'physio'
-            : 'general';
+            : isCallerNutrition
+              ? 'nutrition'
+              : 'general';
       const effectiveFocus = isCallerDental
         ? 'Ortodoncia y Odontología Clínica'
         : isCallerImaging
           ? 'Imágenes Médicas (Rayos X Digitales, Ultrasonido, Doppler y TAC)'
           : isCallerPhysio
             ? 'Fisioterapia y Rehabilitación Funcional'
-            : specialtyFocus;
+            : isCallerNutrition
+              ? 'Nutrición Clínica y Metabolismo'
+              : specialtyFocus;
 
       const res = await generatePersonalizedClinicalAdvice({
         patientId: Number(patientId),
-        teethFindings: isCallerImaging || isCallerPhysio ? [] : teethFindings,
-        plannedProcedures: isCallerImaging || isCallerPhysio ? [] : plannedProcedures,
+        teethFindings: isCallerImaging || isCallerPhysio || isCallerNutrition ? [] : teethFindings,
+        plannedProcedures: isCallerImaging || isCallerPhysio || isCallerNutrition ? [] : plannedProcedures,
         specialtyFocus: effectiveFocus,
         clinicalQuestion,
         dentalOnly: isCallerDental ? true : null,

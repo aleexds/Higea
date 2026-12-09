@@ -16,6 +16,7 @@ const CLINICAL_AREAS = [
   'Ortodoncia',
   'Imágenes Médicas',
   'Fisioterapia y Rehabilitación Funcional',
+  'Nutrición Clínica y Metabolismo',
   'Radiología',
   'Periodoncia',
   'Endodoncia',

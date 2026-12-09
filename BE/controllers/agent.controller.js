@@ -319,6 +319,54 @@ async function physioRecoveryPrognosis(req, res, next) {
   }
 }
 
+async function nutritionMealPlanner(req, res, next) {
+  try {
+    const result = await agents.runNutritionMealPlanner({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      primaryGoal: req.body.primary_goal || '',
+      dietaryPattern: req.body.dietary_pattern || 'Mediterránea balanceada',
+      kcalTarget: Number(req.body.kcal_target) || 1900,
+      proteinG: Number(req.body.protein_g) || 120,
+      carbsG: Number(req.body.carbs_g) || 195,
+      fatG: Number(req.body.fat_g) || 65,
+      fiberG: Number(req.body.fiber_g) || 30,
+      waterMlTarget: Number(req.body.water_ml_target) || 2400,
+      allergiesIntolerances: req.body.allergies_intolerances || '',
+      clinicalNotes: req.body.clinical_notes || '',
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function nutritionPlateAnalyzer(req, res, next) {
+  try {
+    const result = await agents.runNutritionPlateAnalyzer({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      mealDescription: req.body.meal_description || '',
+      mealSlot: req.body.meal_slot || 'Almuerzo',
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function nutritionMetabolicPrognosis(req, res, next) {
+  try {
+    const result = await agents.runNutritionMetabolicPrognosis({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   radiologyPreAnalysis,
   medicationInteraction,
@@ -342,4 +390,7 @@ module.exports = {
   physioEvaDiagnosis,
   physioVoiceEva,
   physioRecoveryPrognosis,
+  nutritionMealPlanner,
+  nutritionPlateAnalyzer,
+  nutritionMetabolicPrognosis,
 };

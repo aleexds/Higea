@@ -322,4 +322,33 @@ export const clinicalApi = {
         body: { patient_id: Number(patient_id) },
       })
     ),
+
+  // Expediente y Agentes IA de Nutrición Clínica y Metabolismo
+  getPatientNutritionRecord: (patientId) => apiRequest(`/clinical/patients/${patientId}/nutrition-record`),
+  savePatientNutritionRecord: (patientId, payload) =>
+    apiRequest(`/clinical/patients/${patientId}/nutrition-record`, {
+      method: 'PUT',
+      body: payload,
+    }),
+  runNutritionMealPlanner: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/nutrition-meal-planner', {
+        method: 'POST',
+        body: { ...payload, patient_id: Number(payload.patient_id) },
+      })
+    ),
+  runNutritionPlateAnalyzer: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/nutrition-plate-analyzer', {
+        method: 'POST',
+        body: { ...payload, patient_id: Number(payload.patient_id) },
+      })
+    ),
+  runNutritionMetabolicPrognosis: async ({ patient_id }) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/nutrition-metabolic-prognosis', {
+        method: 'POST',
+        body: { patient_id: Number(patient_id) },
+      })
+    ),
 };
