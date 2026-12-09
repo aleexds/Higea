@@ -20,6 +20,9 @@ import {
   ClipboardCheck,
   Camera,
   TrendingUp,
+  ScanLine,
+  Utensils,
+  Mic,
 } from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
 import DoctorValidationPanel from '../components/doctor/DoctorValidationPanel';
@@ -43,6 +46,11 @@ import PhysioExercises3DPanel from '../components/doctor/physio/PhysioExercises3
 import PhysioMotionCapturePanel from '../components/doctor/physio/PhysioMotionCapturePanel';
 import PhysioEvolutionComparePanel from '../components/doctor/physio/PhysioEvolutionComparePanel';
 import PhysioSoapPanel from '../components/doctor/physio/PhysioSoapPanel';
+import NutritionCommandCenter from '../components/doctor/nutrition/NutritionCommandCenter';
+import NutritionBodyScanner3DPanel from '../components/doctor/nutrition/NutritionBodyScanner3DPanel';
+import NutritionMealPlan3DPanel from '../components/doctor/nutrition/NutritionMealPlan3DPanel';
+import NutritionFoodAnalyzerPanel from '../components/doctor/nutrition/NutritionFoodAnalyzerPanel';
+import NutritionFollowupPanel from '../components/doctor/nutrition/NutritionFollowupPanel';
 import { clinicalApi } from '../services/clinicalApi';
 import { useAuth } from '../context/AuthContext';
 
@@ -146,6 +154,16 @@ const PHYSIO_HEADERS = {
   appointments: { title: 'Agenda de Cabinas de Fisioterapia', subtitle: 'Gestiona sesiones presenciales de terapia manual, gimnasio terapéutico y controles.' },
 };
 
+const NUTRITION_HEADERS = {
+  overview: { title: 'Nutrición Clínica · Centro de Mando', subtitle: 'Composición corporal 3D, dietoterapia personalizada, biomarcadores y consultas metabólicas.' },
+  body3d: { title: 'Escáner Corporal Metabólico 3D y Bioimpedancia', subtitle: 'Morphing corporal 3D en vivo, grasa visceral, cálculo Mifflin-St Jeor y proyector IA a 12 semanas.' },
+  mealplan: { title: 'Plato Clínico 3D y Plan Alimentario IA', subtitle: 'Plato saludable 3D interactivo, metas de macronutrientes y menú clínico de 5 tiempos con DeepSeek.' },
+  foodscan: { title: 'Escáner de Comidas IA (Recordatorio 24h por Voz)', subtitle: 'Dicta o escribe comidas reales para estimar kcal, carga glucémica, Plato 3D e intercambios saludables.' },
+  followup: { title: 'Evolución Metabólica y Controles con Voz', subtitle: 'Curvas de peso, cintura, grasa corporal y masa muscular junto a bitácora clínica manos libres.' },
+  patients: { title: 'Pacientes de Nutrición Clínica', subtitle: 'Cartera nutricional, alergias/intolerancias, adición de pacientes y Resumen Clínico IA aislado.' },
+  appointments: { title: 'Agenda de Consultas de Nutrición', subtitle: 'Gestiona controles antropométricos presenciales y seguimientos por teleconsulta.' },
+};
+
 const GENERAL_HEADERS = {
   validation: { title: 'Validación y Firma Médica', subtitle: 'Revisa los borradores diagnósticos y autoriza su entrega al Portal del Paciente.' },
   patients: { title: 'Pacientes y Expediente Clínico', subtitle: 'Gestiona órdenes, estudios diagnósticos, pre-informes IA y recetas.' },
@@ -206,8 +224,9 @@ export default function DoctorDashboardPage() {
   const isDentist = useMemo(() => /odontolog|ortodon|dent/i.test(user?.specialty || ''), [user?.specialty]);
   const isImaging = useMemo(() => /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(user?.specialty || ''), [user?.specialty]);
   const isPhysio = useMemo(() => /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol/i.test(user?.specialty || ''), [user?.specialty]);
+  const isNutrition = useMemo(() => /nutrici[oó]n|diet[eé]t|metabolis/i.test(user?.specialty || ''), [user?.specialty]);
 
-  const [activeTab, setActiveTab] = useState(isDentist || isImaging || isPhysio ? 'overview' : 'validation');
+  const [activeTab, setActiveTab] = useState(isDentist || isImaging || isPhysio || isNutrition ? 'overview' : 'validation');
   const [patients, setPatients] = useState([]);
   const [reports, setReports] = useState([]);
   const [studies, setStudies] = useState([]);
@@ -222,6 +241,10 @@ export default function DoctorDashboardPage() {
   const [physioRecord, setPhysioRecord] = useState(null);
   const [savingPhysio, setSavingPhysio] = useState(false);
 
+  // Estado de Nutrición Clínica sincronizado contra MySQL
+  const [nutritionRecord, setNutritionRecord] = useState(null);
+  const [savingNutrition, setSavingNutrition] = useState(false);
+
   // Estado sincronizado por paciente contra MySQL (inicia sin paciente asignado para exigir selección previa)
   const [selectedPatientId, setSelectedPatientId] = useState('');
   const [loadingDentalRecord, setLoadingDentalRecord] = useState(false);
@@ -233,8 +256,8 @@ export default function DoctorDashboardPage() {
   const saveTimerRef = useRef(null);
 
   useEffect(() => {
-    setActiveTab(isDentist || isImaging || isPhysio ? 'overview' : 'validation');
-  }, [isDentist, isImaging, isPhysio]);
+    setActiveTab(isDentist || isImaging || isPhysio || isNutrition ? 'overview' : 'validation');
+  }, [isDentist, isImaging, isPhysio, isNutrition]);
 
   const selectedPatientObj = useMemo(
     () => patients.find((p) => Number(p.id) === Number(selectedPatientId)) || null,
@@ -256,7 +279,7 @@ export default function DoctorDashboardPage() {
       ]);
       const pList = Array.isArray(patientsRes?.data) ? patientsRes.data : [];
       setPatients(pList);
-      if (isPhysio && pList.length > 0) {
+      if ((isPhysio || isNutrition) && pList.length > 0) {
         setSelectedPatientId((prev) => prev || pList[0].id);
       }
       setReports(Array.isArray(reportsRes?.data) ? reportsRes.data : []);
@@ -327,6 +350,73 @@ export default function DoctorDashboardPage() {
         return false;
       } finally {
         setSavingPhysio(false);
+      }
+    },
+    [selectedPatientId]
+  );
+
+  // Cargar y guardar expediente de Nutrición Clínica contra MySQL
+  const loadPatientNutritionRecord = useCallback(async (patientId) => {
+    if (!patientId) {
+      setNutritionRecord(null);
+      return;
+    }
+    try {
+      const res = await clinicalApi.getPatientNutritionRecord(Number(patientId));
+      const rec = res?.data?.record;
+      setNutritionRecord(
+        rec || {
+          patient_id: Number(patientId),
+          primary_goal: '',
+          dietary_pattern: 'Mediterránea balanceada',
+          activity_level: 'moderate',
+          weight_kg: 70,
+          height_cm: 170,
+          waist_cm: 84,
+          hip_cm: 96,
+          body_fat_pct: 24,
+          muscle_mass_pct: 38,
+          visceral_fat_level: 7,
+          water_pct: 55,
+          kcal_target: 1950,
+          protein_g: 120,
+          carbs_g: 200,
+          fat_g: 65,
+          fiber_g: 30,
+          water_ml_target: 2400,
+          allergies_intolerances: '',
+          clinical_precautions: '',
+          ai_nutrition_summary: '',
+          anthropometry_history: [],
+          biochemical_markers: {},
+          meal_plan: [],
+          food_diary_notes: [],
+        }
+      );
+    } catch {
+      setNutritionRecord(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isNutrition && selectedPatientId) {
+      loadPatientNutritionRecord(selectedPatientId);
+    }
+  }, [isNutrition, selectedPatientId, loadPatientNutritionRecord]);
+
+  const handleSaveNutritionRecord = useCallback(
+    async (nextRecord, persistToDb = true) => {
+      setNutritionRecord(nextRecord);
+      if (!persistToDb || !selectedPatientId) return true;
+      setSavingNutrition(true);
+      try {
+        const res = await clinicalApi.savePatientNutritionRecord(Number(selectedPatientId), nextRecord);
+        if (res?.data?.record) setNutritionRecord(res.data.record);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        setSavingNutrition(false);
       }
     },
     [selectedPatientId]
@@ -564,16 +654,27 @@ export default function DoctorDashboardPage() {
         { id: 'appointments', label: 'Agenda Cabinas', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
       ];
     }
+    if (isNutrition) {
+      return [
+        { id: 'overview', label: 'Centro de Mando', icon: LayoutDashboard, section: 'Nutrición Clínica' },
+        { id: 'body3d', label: 'Escáner Corporal 3D', icon: ScanLine, section: 'Metabolismo 3D' },
+        { id: 'mealplan', label: 'Plato 3D y Plan IA', icon: Utensils, section: 'Metabolismo 3D' },
+        { id: 'foodscan', label: 'Escáner Comidas IA', icon: Mic, section: 'Metabolismo 3D' },
+        { id: 'followup', label: 'Evolución y Voz', icon: TrendingUp, section: 'Seguimiento Clínico' },
+        { id: 'patients', label: 'Mis Pacientes', icon: Users, badge: patients.length, section: 'Operación Clínica' },
+        { id: 'appointments', label: 'Agenda Nutrición', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
+      ];
+    }
     return [
       { id: 'validation', label: 'Validación Médica', icon: FileCheck2, badge: pendingReportsCount, badgeTone: 'amber', section: 'Operación Clínica' },
       { id: 'patients', label: 'Mis Pacientes', icon: Users, badge: patients.length, section: 'Operación Clínica' },
       { id: 'appointments', label: 'Agenda de Citas', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
       { id: 'ai', label: 'Asistentes IA', icon: Sparkles, section: 'Apoyo Clínico' },
     ];
-  }, [isDentist, isImaging, isPhysio, pendingReportsCount, patients.length, appointments, studies.length]);
+  }, [isDentist, isImaging, isPhysio, isNutrition, pendingReportsCount, patients.length, appointments, studies.length]);
 
-  const header = (isDentist ? DENTAL_HEADERS : isImaging ? IMAGING_HEADERS : isPhysio ? PHYSIO_HEADERS : GENERAL_HEADERS)[activeTab] ||
-    (isPhysio ? PHYSIO_HEADERS.overview : isImaging ? IMAGING_HEADERS.overview : DENTAL_HEADERS.overview);
+  const header = (isDentist ? DENTAL_HEADERS : isImaging ? IMAGING_HEADERS : isPhysio ? PHYSIO_HEADERS : isNutrition ? NUTRITION_HEADERS : GENERAL_HEADERS)[activeTab] ||
+    (isNutrition ? NUTRITION_HEADERS.overview : isPhysio ? PHYSIO_HEADERS.overview : isImaging ? IMAGING_HEADERS.overview : DENTAL_HEADERS.overview);
 
   return (
     <DashboardShell
@@ -826,6 +927,60 @@ export default function DoctorDashboardPage() {
               physioRecord={physioRecord}
               onSaveRecord={handleSavePhysioRecord}
               saving={savingPhysio}
+            />
+          )}
+
+          {isNutrition && activeTab === 'overview' && (
+            <NutritionCommandCenter
+              patients={patients}
+              appointments={appointments}
+              nutritionRecord={nutritionRecord}
+              selectedPatient={selectedPatientObj}
+              onNavigate={setActiveTab}
+            />
+          )}
+
+          {isNutrition && activeTab === 'body3d' && (
+            <NutritionBodyScanner3DPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              selectedPatient={selectedPatientObj}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              nutritionRecord={nutritionRecord}
+              onSaveRecord={handleSaveNutritionRecord}
+              saving={savingNutrition}
+            />
+          )}
+
+          {isNutrition && activeTab === 'mealplan' && (
+            <NutritionMealPlan3DPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              nutritionRecord={nutritionRecord}
+              onSaveRecord={handleSaveNutritionRecord}
+              saving={savingNutrition}
+              doctorName={user?.full_name || 'Especialista en Nutrición Clínica'}
+            />
+          )}
+
+          {isNutrition && activeTab === 'foodscan' && (
+            <NutritionFoodAnalyzerPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              nutritionRecord={nutritionRecord}
+            />
+          )}
+
+          {isNutrition && activeTab === 'followup' && (
+            <NutritionFollowupPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              nutritionRecord={nutritionRecord}
+              onSaveRecord={handleSaveNutritionRecord}
+              saving={savingNutrition}
             />
           )}
 

@@ -273,4 +273,44 @@ router.post(
   agentController.physioRecoveryPrognosis
 );
 
+// === AGENTES IA DE NUTRICIÓN CLÍNICA Y METABOLISMO ===
+router.post(
+  '/nutrition-meal-planner',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    primary_goal: { required: false, type: 'string', maxLength: 300 },
+    dietary_pattern: { required: false, type: 'string', maxLength: 120 },
+    kcal_target: { required: false, type: 'number' },
+    protein_g: { required: false, type: 'number' },
+    carbs_g: { required: false, type: 'number' },
+    fat_g: { required: false, type: 'number' },
+    fiber_g: { required: false, type: 'number' },
+    water_ml_target: { required: false, type: 'number' },
+    allergies_intolerances: { required: false, type: 'string', maxLength: 600 },
+    clinical_notes: { required: false, type: 'string', maxLength: 2000 },
+  }),
+  agentController.nutritionMealPlanner
+);
+
+router.post(
+  '/nutrition-plate-analyzer',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    meal_description: { required: true, type: 'string', minLength: 4, maxLength: 2000 },
+    meal_slot: { required: false, type: 'string', maxLength: 60 },
+  }),
+  agentController.nutritionPlateAnalyzer
+);
+
+router.post(
+  '/nutrition-metabolic-prognosis',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+  }),
+  agentController.nutritionMetabolicPrognosis
+);
+
 module.exports = router;

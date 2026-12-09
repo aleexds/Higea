@@ -25,6 +25,14 @@ function isPhysioDoctor(user) {
   );
 }
 
+function isNutritionDoctor(user) {
+  return Boolean(
+    user &&
+      !user.roles?.includes('admin') &&
+      /nutrici[oó]n|diet[eé]t|metabolis/i.test(user.specialty || '')
+  );
+}
+
 function isOtherMedicalBranchText(text) {
   return /tor[aá]cic|pulmon|n[oó]dulo|cardio|renal|hemograma|lip[ií]dic|metab[oó]lic|abdomen|cerebral|hep[aá]tic|gastro|tiroid|neumolog|nefrolog|ecograf[ií]a|radiograf[ií]a\s+(?:de\s+t[oó]rax|digital)|contraste\s+yodado|ultrasonido|obst[eé]tric|doppler|aedf|redf|tibia|peron[eé]|antebrazo|c[uú]bito|pierna|columna\s+(?:lumbar|cervical|tor[aá]cica)|vertebr|\bl[1-5]\b|costal|costilla|senos\s+paranasales|hemosinus|cigom[aá]tic|colelitiasis|ves[ií]cula|lito\s+vesicular|[ií]leo|hidroa[eé]reo|quiste\s+(?:hep[aá]tic|renal|cortical)|hepatorrenal|rayos\s*x|tomograf[ií]a|\btac\b|im[aá]genes\s+m[eé]dicas|traumatolog|extremidades|f[eé]mur|h[uú]mero|rodilla|tobillo|pelvis|creatinina|hba1c/i.test(
     String(text || '')
@@ -60,6 +68,10 @@ function isImagingAreaLabel(area) {
 
 function isPhysioAreaLabel(area) {
   return /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol/i.test(String(area || ''));
+}
+
+function isNutritionAreaLabel(area) {
+  return /nutrici[oó]n|diet[eé]t|metabolis/i.test(String(area || ''));
 }
 
 function buildAppointmentSummary(appointments = []) {
@@ -108,6 +120,12 @@ function belongsToDoctorArea(appt, user) {
   if (isPhysioDoctor(user)) {
     if (appt.medical_area) {
       return isPhysioAreaLabel(appt.medical_area);
+    }
+    return Number(appt.doctor_id) === Number(user.id);
+  }
+  if (isNutritionDoctor(user)) {
+    if (appt.medical_area) {
+      return isNutritionAreaLabel(appt.medical_area);
     }
     return Number(appt.doctor_id) === Number(user.id);
   }
@@ -170,16 +188,30 @@ function scopePatientDetailForDoctor(patientModel, user) {
       (o) => !isDentalSpecificText(`${o.title || ''} ${o.description || ''}`)
     );
     json.physioRecord = null;
+    json.nutritionRecord = null;
   } else if (isPhysioDoctor(user)) {
     json.dentalRecord = null;
+    json.nutritionRecord = null;
     json.assigned_areas = (json.assigned_areas || []).filter(isPhysioAreaLabel);
     json.diagnosticStudies = [];
     json.diagnosticReports = [];
     json.clinicalOrders = (json.clinicalOrders || []).filter(
       (o) => !isDentalSpecificText(`${o.title || ''} ${o.description || ''}`)
     );
+  } else if (isNutritionDoctor(user)) {
+    json.dentalRecord = null;
+    json.physioRecord = null;
+    json.assigned_areas = (json.assigned_areas || []).filter(isNutritionAreaLabel);
+    json.diagnosticStudies = (json.diagnosticStudies || []).filter((st) => st.modality === 'lab_panel');
+    json.diagnosticReports = (json.diagnosticReports || []).filter(
+      (r) => !isDentalSpecificText(`${r.findings || ''} ${r.conclusion || ''} ${r.ai_draft || ''}`)
+    );
+    json.clinicalOrders = (json.clinicalOrders || []).filter(
+      (o) => o.order_type === 'laboratory' || !isDentalSpecificText(`${o.title || ''} ${o.description || ''}`)
+    );
   } else if (isDentalDoctor(user)) {
     json.physioRecord = null;
+    json.nutritionRecord = null;
   }
 
   json.appointments = (json.appointments || []).filter((a) => belongsToDoctorArea(a, user));
@@ -271,6 +303,9 @@ async function getMyPatients(req, res, next) {
       } else if (isPhysioDoctor(req.user)) {
         json.assigned_areas = (json.assigned_areas || []).filter(isPhysioAreaLabel);
         json.diagnosticStudies = [];
+      } else if (isNutritionDoctor(req.user)) {
+        json.assigned_areas = (json.assigned_areas || []).filter(isNutritionAreaLabel);
+        json.diagnosticStudies = (json.diagnosticStudies || []).filter((st) => st.modality === 'lab_panel');
       }
       return json;
     });
@@ -594,6 +629,7 @@ async function getPatientDetail(req, res, next) {
         },
         { model: db.DentalRecord, as: 'dentalRecord', required: false },
         ...(db.PhysioRecord ? [{ model: db.PhysioRecord, as: 'physioRecord', required: false }] : []),
+        ...(db.NutritionRecord ? [{ model: db.NutritionRecord, as: 'nutritionRecord', required: false }] : []),
       ],
     });
 
@@ -656,6 +692,7 @@ async function updatePatientClinicalProfile(req, res, next) {
         },
         { model: db.DentalRecord, as: 'dentalRecord', required: false },
         ...(db.PhysioRecord ? [{ model: db.PhysioRecord, as: 'physioRecord', required: false }] : []),
+        ...(db.NutritionRecord ? [{ model: db.NutritionRecord, as: 'nutritionRecord', required: false }] : []),
       ],
     });
 
@@ -1287,6 +1324,132 @@ async function upsertPatientPhysioRecord(req, res, next) {
   }
 }
 
+function formatNutritionRecord(rec) {
+  if (!rec) return null;
+  return {
+    id: rec.id,
+    patient_id: rec.patient_id,
+    doctor_id: rec.doctor_id,
+    primary_goal: rec.primary_goal || '',
+    dietary_pattern: rec.dietary_pattern || 'Mediterránea balanceada',
+    activity_level: rec.activity_level || 'moderate',
+    weight_kg: Number(rec.weight_kg) || 70,
+    height_cm: Number(rec.height_cm) || 170,
+    waist_cm: Number(rec.waist_cm) || 84,
+    hip_cm: Number(rec.hip_cm) || 96,
+    body_fat_pct: Number(rec.body_fat_pct) || 24,
+    muscle_mass_pct: Number(rec.muscle_mass_pct) || 38,
+    visceral_fat_level: Number(rec.visceral_fat_level) || 7,
+    water_pct: Number(rec.water_pct) || 55,
+    kcal_target: Number(rec.kcal_target) || 1950,
+    protein_g: Number(rec.protein_g) || 120,
+    carbs_g: Number(rec.carbs_g) || 200,
+    fat_g: Number(rec.fat_g) || 65,
+    fiber_g: Number(rec.fiber_g) || 30,
+    water_ml_target: Number(rec.water_ml_target) || 2400,
+    allergies_intolerances: rec.allergies_intolerances || '',
+    clinical_precautions: rec.clinical_precautions || '',
+    ai_nutrition_summary: rec.ai_nutrition_summary || '',
+    anthropometry_history: Array.isArray(rec.anthropometry_history_json) ? rec.anthropometry_history_json : [],
+    biochemical_markers: rec.biochemical_markers_json && typeof rec.biochemical_markers_json === 'object' ? rec.biochemical_markers_json : {},
+    meal_plan: Array.isArray(rec.meal_plan_json) ? rec.meal_plan_json : [],
+    food_diary_notes: Array.isArray(rec.food_diary_notes_json) ? rec.food_diary_notes_json : [],
+    updated_at: rec.updated_at,
+  };
+}
+
+async function getPatientNutritionRecord(req, res, next) {
+  try {
+    const patientId = Number(req.params.id);
+    await assertDoctorCanAccessPatient(req.user, patientId);
+
+    const patient = await db.Patient.findByPk(patientId, {
+      include: [{ model: db.User, as: 'user', attributes: ['id', 'full_name', 'cedula'] }],
+    });
+    if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
+
+    const record = await db.NutritionRecord.findOne({ where: { patient_id: patientId } });
+    return res.status(200).json({
+      success: true,
+      data: {
+        has_record: Boolean(record),
+        patient_id: patientId,
+        patient_name: patient.user?.full_name || null,
+        record: formatNutritionRecord(record),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function upsertPatientNutritionRecord(req, res, next) {
+  try {
+    const patientId = Number(req.params.id);
+    await assertDoctorCanAccessPatient(req.user, patientId);
+
+    const patient = await db.Patient.findByPk(patientId);
+    if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
+
+    const existing = await db.NutritionRecord.findOne({ where: { patient_id: patientId } });
+    const payload = {
+      patient_id: patientId,
+      tenant_id: req.user.tenant_id || patient.tenant_id || 1,
+      doctor_id: req.user.id,
+      primary_goal: req.body.primary_goal !== undefined ? req.body.primary_goal : existing?.primary_goal || '',
+      dietary_pattern: req.body.dietary_pattern !== undefined ? req.body.dietary_pattern : existing?.dietary_pattern || 'Mediterránea balanceada',
+      activity_level: req.body.activity_level !== undefined ? req.body.activity_level : existing?.activity_level || 'moderate',
+      weight_kg: req.body.weight_kg !== undefined ? Number(req.body.weight_kg) : Number(existing?.weight_kg) || 70,
+      height_cm: req.body.height_cm !== undefined ? Number(req.body.height_cm) : Number(existing?.height_cm) || 170,
+      waist_cm: req.body.waist_cm !== undefined ? Number(req.body.waist_cm) : Number(existing?.waist_cm) || 84,
+      hip_cm: req.body.hip_cm !== undefined ? Number(req.body.hip_cm) : Number(existing?.hip_cm) || 96,
+      body_fat_pct: req.body.body_fat_pct !== undefined ? Number(req.body.body_fat_pct) : Number(existing?.body_fat_pct) || 24,
+      muscle_mass_pct: req.body.muscle_mass_pct !== undefined ? Number(req.body.muscle_mass_pct) : Number(existing?.muscle_mass_pct) || 38,
+      visceral_fat_level: req.body.visceral_fat_level !== undefined ? Number(req.body.visceral_fat_level) : Number(existing?.visceral_fat_level) || 7,
+      water_pct: req.body.water_pct !== undefined ? Number(req.body.water_pct) : Number(existing?.water_pct) || 55,
+      kcal_target: req.body.kcal_target !== undefined ? Number(req.body.kcal_target) : Number(existing?.kcal_target) || 1950,
+      protein_g: req.body.protein_g !== undefined ? Number(req.body.protein_g) : Number(existing?.protein_g) || 120,
+      carbs_g: req.body.carbs_g !== undefined ? Number(req.body.carbs_g) : Number(existing?.carbs_g) || 200,
+      fat_g: req.body.fat_g !== undefined ? Number(req.body.fat_g) : Number(existing?.fat_g) || 65,
+      fiber_g: req.body.fiber_g !== undefined ? Number(req.body.fiber_g) : Number(existing?.fiber_g) || 30,
+      water_ml_target: req.body.water_ml_target !== undefined ? Number(req.body.water_ml_target) : Number(existing?.water_ml_target) || 2400,
+      allergies_intolerances: req.body.allergies_intolerances !== undefined ? req.body.allergies_intolerances : existing?.allergies_intolerances || '',
+      clinical_precautions: req.body.clinical_precautions !== undefined ? req.body.clinical_precautions : existing?.clinical_precautions || '',
+      ai_nutrition_summary: req.body.ai_nutrition_summary !== undefined ? req.body.ai_nutrition_summary : existing?.ai_nutrition_summary || '',
+      anthropometry_history_json: Array.isArray(req.body.anthropometry_history)
+        ? req.body.anthropometry_history
+        : existing?.anthropometry_history_json || [],
+      biochemical_markers_json:
+        req.body.biochemical_markers && typeof req.body.biochemical_markers === 'object'
+          ? req.body.biochemical_markers
+          : existing?.biochemical_markers_json || {},
+      meal_plan_json: Array.isArray(req.body.meal_plan) ? req.body.meal_plan : existing?.meal_plan_json || [],
+      food_diary_notes_json: Array.isArray(req.body.food_diary_notes)
+        ? req.body.food_diary_notes
+        : existing?.food_diary_notes_json || [],
+    };
+
+    let saved;
+    if (existing) {
+      await existing.update(payload);
+      saved = existing;
+    } else {
+      saved = await db.NutritionRecord.create(payload);
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        has_record: true,
+        patient_id: patientId,
+        record: formatNutritionRecord(saved),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   listClinicDoctors,
   getMyPatients,
@@ -1298,6 +1461,8 @@ module.exports = {
   upsertPatientDentalRecord,
   getPatientPhysioRecord,
   upsertPatientPhysioRecord,
+  getPatientNutritionRecord,
+  upsertPatientNutritionRecord,
   listReports,
   createClinicalOrder,
   listDiagnosticStudies,

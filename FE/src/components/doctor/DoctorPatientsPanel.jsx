@@ -163,6 +163,7 @@ export default function DoctorPatientsPanel({
   const isDentist = useMemo(() => /odontolog|ortodon|dent/i.test(doctorSpecialty || ''), [doctorSpecialty]);
   const isImaging = useMemo(() => /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(doctorSpecialty || ''), [doctorSpecialty]);
   const isPhysio = useMemo(() => /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol|terapia\s+f[ií]sica/i.test(doctorSpecialty || ''), [doctorSpecialty]);
+  const isNutrition = useMemo(() => /nutrici[oó]n|diet[eé]t|metabolis/i.test(doctorSpecialty || ''), [doctorSpecialty]);
   const activeModalities = isDentist
     ? DENTAL_MODALITY_LABELS
     : isImaging
@@ -265,9 +266,9 @@ export default function DoctorPatientsPanel({
     });
   }, [patients, search]);
 
-  // Resumen dental si existe `dentalRecord` (estrictamente oculto para Imágenes Médicas y Fisioterapia)
+  // Resumen dental si existe `dentalRecord` (estrictamente oculto para Imágenes Médicas, Fisioterapia y Nutrición)
   const dentalStats = useMemo(() => {
-    if (isImaging || isPhysio) return null;
+    if (isImaging || isPhysio || isNutrition) return null;
     const rec = detail?.dentalRecord;
     if (!rec) return null;
     const teeth = Array.isArray(rec.teeth_json) ? rec.teeth_json : [];
@@ -519,14 +520,18 @@ export default function DoctorPatientsPanel({
             ? 'Imágenes Médicas (Rayos X Digitales, Ultrasonido, Doppler y TAC)'
             : isPhysio
               ? 'Fisioterapia y Rehabilitación Funcional'
-              : doctorSpecialty || 'Medicina Clínica',
+              : isNutrition
+                ? 'Nutrición Clínica y Metabolismo'
+                : doctorSpecialty || 'Medicina Clínica',
         clinical_question: isDentist
           ? 'Genera una valoración ejecutiva exclusivamente odontológica y ortodóntica del paciente destacando seguridad en sillón, alergias, manejo de anestesia y prioridades bucodentales.'
           : isImaging
             ? 'Genera una valoración ejecutiva exclusivamente de Imágenes Médicas del paciente destacando estudios radiológicos/ecográficos/TAC activos, seguridad de medios de contraste, alergias y seguimiento diagnóstico. No menciones odontología ni otras áreas.'
             : isPhysio
               ? 'Genera una valoración ejecutiva exclusivamente de Fisioterapia y Rehabilitación Funcional del paciente destacando dolor EVA, mapa corporal, seguridad cardiopulmonar/alergias en sesión y prioridades terapéuticas. No menciones odontología ni imágenes médicas.'
-              : 'Genera una valoración ejecutiva integral del expediente médico destacando riesgos, interacciones y próximos pasos prioritarios.',
+              : isNutrition
+                ? 'Genera una valoración ejecutiva exclusivamente de Nutrición Clínica y Metabolismo del paciente destacando composición corporal, metas calóricas, carga glucémica, alergias/intolerancias e interacciones fármaco-nutriente. No menciones odontología, fisioterapia ni imágenes médicas.'
+                : 'Genera una valoración ejecutiva integral del expediente médico destacando riesgos, interacciones y próximos pasos prioritarios.',
       });
       const envelope = res?.data || {};
       const data = envelope?.data || envelope;
@@ -537,7 +542,9 @@ export default function DoctorPatientsPanel({
             ? 'Valoración de Imágenes Médicas IA Higea'
             : isPhysio
               ? 'Valoración de Fisioterapia y Rehabilitación IA Higea'
-              : 'Valoración Clínica Integral IA Higea',
+              : isNutrition
+                ? 'Valoración de Nutrición Clínica y Metabolismo IA Higea'
+                : 'Valoración Clínica Integral IA Higea',
         body: data.direct_answer || data.general_multidisciplinary_advice || 'Evaluación generada.',
         allergyAdvice: data.allergy_advice,
         chronicAdvice: data.chronic_advice,
@@ -1169,6 +1176,26 @@ export default function DoctorPatientsPanel({
                           </div>
                         )}
                       </div>
+                    ) : isNutrition ? (
+                      <div className="higea-card" style={{ padding: '1.1rem' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
+                          <Activity size={14} /> Expediente Nutrición 3D
+                        </div>
+                        {detail.nutritionRecord ? (
+                          <div style={{ marginTop: '0.28rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                            <div className="higea-tabular" style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0F172A' }}>
+                              {detail.nutritionRecord.weight_kg} kg · Meta {detail.nutritionRecord.kcal_target} kcal
+                            </div>
+                            <div style={{ fontSize: '0.76rem', color: '#475569' }}>
+                              Grasa {detail.nutritionRecord.body_fat_pct}% · Músculo {detail.nutritionRecord.muscle_mass_pct}% · Visceral {detail.nutritionRecord.visceral_fat_level}
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: '0.82rem', color: '#64748B', marginTop: '0.3rem' }}>
+                            Sin evaluación metabólica 3D guardada todavía.
+                          </div>
+                        )}
+                      </div>
                     ) : (
                       <div className="higea-card" style={{ padding: '1.1rem' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
@@ -1188,7 +1215,7 @@ export default function DoctorPatientsPanel({
 
                     <div className="higea-card" style={{ padding: '1.1rem' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
-                        <Calendar size={14} /> Citas y Asistencia ({isDentist ? 'Ortodoncia' : isImaging ? 'Imágenes Médicas' : isPhysio ? 'Fisioterapia' : 'Tu Área'})
+                        <Calendar size={14} /> Citas y Asistencia ({isDentist ? 'Ortodoncia' : isImaging ? 'Imágenes Médicas' : isPhysio ? 'Fisioterapia' : isNutrition ? 'Nutrición' : 'Tu Área'})
                       </div>
                       {detail.appointment_summary ? (
                         <div style={{ marginTop: '0.28rem', display: 'flex', flexDirection: 'column', gap: '0.22rem' }}>

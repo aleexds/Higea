@@ -34,6 +34,8 @@ router.post(
 router.get('/patients/:id', validateIdParam('id'), clinicalController.getPatientDetail);
 router.get('/patients/:id/physio-record', validateIdParam('id'), clinicalController.getPatientPhysioRecord);
 router.put('/patients/:id/physio-record', validateIdParam('id'), clinicalController.upsertPatientPhysioRecord);
+router.get('/patients/:id/nutrition-record', validateIdParam('id'), clinicalController.getPatientNutritionRecord);
+router.put('/patients/:id/nutrition-record', validateIdParam('id'), clinicalController.upsertPatientNutritionRecord);
 router.patch(
   '/patients/:id/clinical-profile',
   validateIdParam('id'),
