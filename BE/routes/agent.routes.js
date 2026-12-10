@@ -313,4 +313,75 @@ router.post(
   agentController.nutritionMetabolicPrognosis
 );
 
+// === AGENTES IA DE MEDICINA GENERAL Y ATENCIÓN PRIMARIA ===
+router.post(
+  '/general-med-triage-dx',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    chief_complaint: { required: false, type: 'string', maxLength: 600 },
+    vitals: { required: false, type: 'object' },
+    system_findings: { required: false, type: 'object' },
+  }),
+  agentController.generalMedTriageDx
+);
+
+router.post(
+  '/general-med-rx-check',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    medication_name: { required: true, type: 'string', minLength: 2, maxLength: 200 },
+    dosage: { required: false, type: 'string', maxLength: 120 },
+    frequency: { required: false, type: 'string', maxLength: 120 },
+    duration: { required: false, type: 'string', maxLength: 120 },
+    indication: { required: false, type: 'string', maxLength: 300 },
+  }),
+  agentController.generalMedRxCheck
+);
+
+router.post(
+  '/general-med-voice-soap',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    dictation_text: { required: true, type: 'string', minLength: 6, maxLength: 4000 },
+    vitals: { required: false, type: 'object' },
+  }),
+  agentController.generalMedVoiceSoap
+);
+
+router.post(
+  '/general-med-organ-compare',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    organ_key: { required: false, type: 'string', maxLength: 50 },
+    vitals: { required: false, type: 'object' },
+    system_findings: { required: false, type: 'object' },
+  }),
+  agentController.generalMedOrganCompare
+);
+
+router.post(
+  '/general-med-cardiometabolic-sim',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    vitals: { required: false, type: 'object' },
+  }),
+  agentController.generalMedCardiometabolicSim
+);
+
+router.post(
+  '/general-med-ambient-consult',
+  authorizeRoles('doctor', 'admin'),
+  validateBody({
+    patient_id: { required: true, type: 'number' },
+    dictation_text: { required: true, type: 'string', minLength: 6, maxLength: 4000 },
+    vitals: { required: false, type: 'object' },
+  }),
+  agentController.generalMedAmbientConsult
+);
+
 module.exports = router;

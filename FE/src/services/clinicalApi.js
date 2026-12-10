@@ -351,4 +351,55 @@ export const clinicalApi = {
         body: { patient_id: Number(patient_id) },
       })
     ),
+
+  // Expediente y Agentes IA de Medicina General y Atención Primaria
+  getPatientGeneralMedicineRecord: (patientId) =>
+    apiRequest(`/clinical/patients/${patientId}/general-medicine-record`),
+  savePatientGeneralMedicineRecord: (patientId, payload) =>
+    apiRequest(`/clinical/patients/${patientId}/general-medicine-record`, {
+      method: 'PUT',
+      body: payload,
+    }),
+  runGeneralMedTriageDx: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/general-med-triage-dx', {
+        method: 'POST',
+        body: { ...payload, patient_id: Number(payload.patient_id) },
+      })
+    ),
+  runGeneralMedRxCheck: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/general-med-rx-check', {
+        method: 'POST',
+        body: { ...payload, patient_id: Number(payload.patient_id) },
+      })
+    ),
+  runGeneralMedVoiceSoap: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/general-med-voice-soap', {
+        method: 'POST',
+        body: { ...payload, patient_id: Number(payload.patient_id) },
+      })
+    ),
+  runGeneralMedOrganCompare: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/general-med-organ-compare', {
+        method: 'POST',
+        body: { ...payload, patient_id: Number(payload.patient_id) },
+      })
+    ),
+  runGeneralMedCardiometabolicSim: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/general-med-cardiometabolic-sim', {
+        method: 'POST',
+        body: { ...payload, patient_id: Number(payload.patient_id) },
+      })
+    ),
+  runGeneralMedAmbientConsult: async (payload) =>
+    unwrapAgentResponse(
+      await apiRequest('/agents/general-med-ambient-consult', {
+        method: 'POST',
+        body: { ...payload, patient_id: Number(payload.patient_id) },
+      })
+    ),
 };

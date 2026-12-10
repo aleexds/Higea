@@ -36,6 +36,8 @@ router.get('/patients/:id/physio-record', validateIdParam('id'), clinicalControl
 router.put('/patients/:id/physio-record', validateIdParam('id'), clinicalController.upsertPatientPhysioRecord);
 router.get('/patients/:id/nutrition-record', validateIdParam('id'), clinicalController.getPatientNutritionRecord);
 router.put('/patients/:id/nutrition-record', validateIdParam('id'), clinicalController.upsertPatientNutritionRecord);
+router.get('/patients/:id/general-medicine-record', validateIdParam('id'), clinicalController.getPatientGeneralMedicineRecord);
+router.put('/patients/:id/general-medicine-record', validateIdParam('id'), clinicalController.upsertPatientGeneralMedicineRecord);
 router.patch(
   '/patients/:id/clinical-profile',
   validateIdParam('id'),
@@ -107,10 +109,12 @@ router.post(
   '/appointments',
   validateBody({
     patient_id: { required: true, type: 'number' },
+    doctor_id: { required: false, type: 'number' },
     scheduled_at: { required: true, type: 'string', date: true },
     modality: { required: false, type: 'string', enum: ['in_person', 'telehealth'] },
     medical_area: { required: false, type: 'string', maxLength: 100 },
     reason: { required: true, type: 'string', minLength: 3, maxLength: 255 },
+    preparation_notes: { required: false, type: 'string', maxLength: 2000 },
   }),
   clinicalController.createAppointment
 );

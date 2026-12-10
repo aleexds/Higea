@@ -33,6 +33,14 @@ function isNutritionDoctor(user) {
   );
 }
 
+function isGeneralMedicineDoctor(user) {
+  return Boolean(
+    user &&
+      !user.roles?.includes('admin') &&
+      /medicina\s+general|atenci[oó]n\s+primaria|medicina\s+familiar/i.test(user.specialty || '')
+  );
+}
+
 function isOtherMedicalBranchText(text) {
   return /tor[aá]cic|pulmon|n[oó]dulo|cardio|renal|hemograma|lip[ií]dic|metab[oó]lic|abdomen|cerebral|hep[aá]tic|gastro|tiroid|neumolog|nefrolog|ecograf[ií]a|radiograf[ií]a\s+(?:de\s+t[oó]rax|digital)|contraste\s+yodado|ultrasonido|obst[eé]tric|doppler|aedf|redf|tibia|peron[eé]|antebrazo|c[uú]bito|pierna|columna\s+(?:lumbar|cervical|tor[aá]cica)|vertebr|\bl[1-5]\b|costal|costilla|senos\s+paranasales|hemosinus|cigom[aá]tic|colelitiasis|ves[ií]cula|lito\s+vesicular|[ií]leo|hidroa[eé]reo|quiste\s+(?:hep[aá]tic|renal|cortical)|hepatorrenal|rayos\s*x|tomograf[ií]a|\btac\b|im[aá]genes\s+m[eé]dicas|traumatolog|extremidades|f[eé]mur|h[uú]mero|rodilla|tobillo|pelvis|creatinina|hba1c/i.test(
     String(text || '')
@@ -965,6 +973,7 @@ async function createAppointment(req, res, next) {
   try {
     const {
       patient_id,
+      doctor_id,
       scheduled_at,
       duration_minutes,
       modality,
@@ -976,24 +985,69 @@ async function createAppointment(req, res, next) {
     const patient = await db.Patient.findByPk(patient_id);
     if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
 
+    let targetDoctorId = req.user.id;
+    let resolvedArea = String(medical_area || '').trim();
+    let finalReason = String(reason || '').trim();
+
+    // Si Medicina General (o Admin) redirige/refiere el paciente a otro especialista
+    const requestedDoctorId = doctor_id ? Number(doctor_id) : null;
+    if (requestedDoctorId && requestedDoctorId !== req.user.id) {
+      const targetDoc = await db.User.findByPk(requestedDoctorId, {
+        attributes: ['id', 'full_name', 'specialty', 'status'],
+      });
+      if (!targetDoc) throw new AppError('Especialista destino no encontrado.', 404, 'DOCTOR_NOT_FOUND');
+      targetDoctorId = targetDoc.id;
+      if (!resolvedArea) resolvedArea = String(targetDoc.specialty || '').trim() || 'Consulta Especializada';
+
+      // Asegurar vínculo paciente-especialista en doctor_patients
+      const existingLink = await db.DoctorPatient.findOne({
+        where: { doctor_id: targetDoctorId, patient_id: patient.id },
+      });
+      if (!existingLink) {
+        await db.DoctorPatient.create({
+          doctor_id: targetDoctorId,
+          patient_id: patient.id,
+          is_primary: false,
+          status: 'active',
+          assigned_at: new Date(),
+        });
+      } else if (existingLink.status !== 'active') {
+        await existingLink.update({ status: 'active' });
+      }
+
+      // Agregar el área destino a assigned_areas del paciente
+      const currentAreas = Array.isArray(patient.assigned_areas) ? [...patient.assigned_areas] : [];
+      if (resolvedArea && !currentAreas.some((a) => String(a).toLowerCase() === resolvedArea.toLowerCase())) {
+        currentAreas.push(resolvedArea);
+        await patient.update({ assigned_areas: currentAreas });
+      }
+
+      // Garantizar especificación obligatoria "Primer control medicina general" en referencias de Medicina General
+      if (isGeneralMedicineDoctor(req.user) && !/primer\s+control\s+medicina\s+general/i.test(finalReason)) {
+        finalReason = `Primer control medicina general — ${finalReason}`;
+      }
+    }
+
     const defaultArea = isDentalDoctor(req.user)
       ? 'Ortodoncia'
       : isImagingDoctor(req.user)
         ? 'Imágenes Médicas'
         : isPhysioDoctor(req.user)
           ? 'Fisioterapia y Rehabilitación Funcional'
-          : String(req.user.specialty || '').trim() || 'Medicina General';
+          : isNutritionDoctor(req.user)
+            ? 'Nutrición Clínica y Metabolismo'
+            : String(req.user.specialty || '').trim() || 'Medicina General';
 
     const appointment = await db.Appointment.create({
       tenant_id: req.user.tenant_id || patient.tenant_id,
       patient_id: patient.id,
-      doctor_id: req.user.id,
-      medical_area: String(medical_area || '').trim() || defaultArea,
+      doctor_id: targetDoctorId,
+      medical_area: resolvedArea || defaultArea,
       scheduled_at,
       duration_minutes: duration_minutes || 30,
       modality: modality || 'in_person',
       location_or_link: location_or_link || null,
-      reason: reason.trim(),
+      reason: finalReason,
       preparation_notes: preparation_notes || null,
       status: 'scheduled',
       attendance_status: 'pending',
@@ -1450,6 +1504,140 @@ async function upsertPatientNutritionRecord(req, res, next) {
   }
 }
 
+function formatGeneralMedicineRecord(rec) {
+  if (!rec) {
+    return {
+      systolic_bp: 120,
+      diastolic_bp: 78,
+      heart_rate_bpm: 72,
+      respiratory_rate: 16,
+      temperature_c: 36.6,
+      spo2_pct: 98,
+      blood_glucose_mg_dl: 96,
+      weight_kg: 72.0,
+      height_cm: 170.0,
+      chief_complaint: '',
+      primary_diagnosis: '',
+      cie10_code: '',
+      cardiovascular_risk_pct: 4.5,
+      clinical_alerts: '',
+      ai_clinical_summary: '',
+      system_findings: {},
+      prescriptions: [],
+      lab_orders: [],
+      vitals_history: [],
+      soap_consultations: [],
+    };
+  }
+  return {
+    id: rec.id,
+    patient_id: rec.patient_id,
+    doctor_id: rec.doctor_id,
+    systolic_bp: Number(rec.systolic_bp) || 120,
+    diastolic_bp: Number(rec.diastolic_bp) || 78,
+    heart_rate_bpm: Number(rec.heart_rate_bpm) || 72,
+    respiratory_rate: Number(rec.respiratory_rate) || 16,
+    temperature_c: Number(rec.temperature_c) || 36.6,
+    spo2_pct: Number(rec.spo2_pct) || 98,
+    blood_glucose_mg_dl: Number(rec.blood_glucose_mg_dl) || 96,
+    weight_kg: Number(rec.weight_kg) || 72.0,
+    height_cm: Number(rec.height_cm) || 170.0,
+    chief_complaint: rec.chief_complaint || '',
+    primary_diagnosis: rec.primary_diagnosis || '',
+    cie10_code: rec.cie10_code || '',
+    cardiovascular_risk_pct: Number(rec.cardiovascular_risk_pct) || 4.5,
+    clinical_alerts: rec.clinical_alerts || '',
+    ai_clinical_summary: rec.ai_clinical_summary || '',
+    system_findings: rec.system_findings_json || {},
+    prescriptions: rec.prescriptions_json || [],
+    lab_orders: rec.lab_orders_json || [],
+    vitals_history: rec.vitals_history_json || [],
+    soap_consultations: rec.soap_consultations_json || [],
+    updated_at: rec.updated_at || null,
+  };
+}
+
+async function getPatientGeneralMedicineRecord(req, res, next) {
+  try {
+    const patientId = Number(req.params.id);
+    await assertDoctorCanAccessPatient(req.user, patientId);
+
+    const patient = await db.Patient.findByPk(patientId, {
+      include: [{ model: db.User, as: 'user', attributes: ['id', 'full_name', 'cedula'] }],
+    });
+    if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
+
+    const record = await db.GeneralMedicineRecord.findOne({ where: { patient_id: patientId } });
+    return res.status(200).json({
+      success: true,
+      data: {
+        has_record: Boolean(record),
+        patient_id: patientId,
+        patient_name: patient.user?.full_name || null,
+        record: formatGeneralMedicineRecord(record),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function upsertPatientGeneralMedicineRecord(req, res, next) {
+  try {
+    const patientId = Number(req.params.id);
+    await assertDoctorCanAccessPatient(req.user, patientId);
+
+    const patient = await db.Patient.findByPk(patientId);
+    if (!patient) throw new AppError('Paciente no encontrado.', 404, 'PATIENT_NOT_FOUND');
+
+    const existing = await db.GeneralMedicineRecord.findOne({ where: { patient_id: patientId } });
+    const payload = {
+      patient_id: patientId,
+      tenant_id: req.user.tenant_id || patient.tenant_id || 1,
+      doctor_id: req.user.id,
+      systolic_bp: req.body.systolic_bp !== undefined ? Number(req.body.systolic_bp) : Number(existing?.systolic_bp) || 120,
+      diastolic_bp: req.body.diastolic_bp !== undefined ? Number(req.body.diastolic_bp) : Number(existing?.diastolic_bp) || 78,
+      heart_rate_bpm: req.body.heart_rate_bpm !== undefined ? Number(req.body.heart_rate_bpm) : Number(existing?.heart_rate_bpm) || 72,
+      respiratory_rate: req.body.respiratory_rate !== undefined ? Number(req.body.respiratory_rate) : Number(existing?.respiratory_rate) || 16,
+      temperature_c: req.body.temperature_c !== undefined ? Number(req.body.temperature_c) : Number(existing?.temperature_c) || 36.6,
+      spo2_pct: req.body.spo2_pct !== undefined ? Number(req.body.spo2_pct) : Number(existing?.spo2_pct) || 98,
+      blood_glucose_mg_dl: req.body.blood_glucose_mg_dl !== undefined ? Number(req.body.blood_glucose_mg_dl) : Number(existing?.blood_glucose_mg_dl) || 96,
+      weight_kg: req.body.weight_kg !== undefined ? Number(req.body.weight_kg) : Number(existing?.weight_kg) || 72.0,
+      height_cm: req.body.height_cm !== undefined ? Number(req.body.height_cm) : Number(existing?.height_cm) || 170.0,
+      chief_complaint: req.body.chief_complaint !== undefined ? req.body.chief_complaint : existing?.chief_complaint || '',
+      primary_diagnosis: req.body.primary_diagnosis !== undefined ? req.body.primary_diagnosis : existing?.primary_diagnosis || '',
+      cie10_code: req.body.cie10_code !== undefined ? req.body.cie10_code : existing?.cie10_code || '',
+      cardiovascular_risk_pct: req.body.cardiovascular_risk_pct !== undefined ? Number(req.body.cardiovascular_risk_pct) : Number(existing?.cardiovascular_risk_pct) || 4.5,
+      clinical_alerts: req.body.clinical_alerts !== undefined ? req.body.clinical_alerts : existing?.clinical_alerts || '',
+      ai_clinical_summary: req.body.ai_clinical_summary !== undefined ? req.body.ai_clinical_summary : existing?.ai_clinical_summary || '',
+      system_findings_json: req.body.system_findings && typeof req.body.system_findings === 'object' ? req.body.system_findings : existing?.system_findings_json || {},
+      prescriptions_json: Array.isArray(req.body.prescriptions) ? req.body.prescriptions : existing?.prescriptions_json || [],
+      lab_orders_json: Array.isArray(req.body.lab_orders) ? req.body.lab_orders : existing?.lab_orders_json || [],
+      vitals_history_json: Array.isArray(req.body.vitals_history) ? req.body.vitals_history : existing?.vitals_history_json || [],
+      soap_consultations_json: Array.isArray(req.body.soap_consultations) ? req.body.soap_consultations : existing?.soap_consultations_json || [],
+    };
+
+    let saved;
+    if (existing) {
+      await existing.update(payload);
+      saved = existing;
+    } else {
+      saved = await db.GeneralMedicineRecord.create(payload);
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        has_record: true,
+        patient_id: patientId,
+        record: formatGeneralMedicineRecord(saved),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   listClinicDoctors,
   getMyPatients,
@@ -1463,6 +1651,8 @@ module.exports = {
   upsertPatientPhysioRecord,
   getPatientNutritionRecord,
   upsertPatientNutritionRecord,
+  getPatientGeneralMedicineRecord,
+  upsertPatientGeneralMedicineRecord,
   listReports,
   createClinicalOrder,
   listDiagnosticStudies,

@@ -27,6 +27,7 @@ import {
 import { clinicalApi } from '../../services/clinicalApi';
 import AddRegisteredPatientModal from './AddRegisteredPatientModal';
 import MedicalImaging3DCanvas from './imaging/MedicalImaging3DCanvas';
+import GeneralMedPrimaryControlCard from './general/GeneralMedPrimaryControlCard';
 
 const STATUS_BADGE = {
   stable: { label: 'Estable', bg: 'rgba(13, 148, 136, 0.12)', color: '#0F766E' },
@@ -164,6 +165,7 @@ export default function DoctorPatientsPanel({
   const isImaging = useMemo(() => /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(doctorSpecialty || ''), [doctorSpecialty]);
   const isPhysio = useMemo(() => /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol|terapia\s+f[ií]sica/i.test(doctorSpecialty || ''), [doctorSpecialty]);
   const isNutrition = useMemo(() => /nutrici[oó]n|diet[eé]t|metabolis/i.test(doctorSpecialty || ''), [doctorSpecialty]);
+  const isGeneralMed = useMemo(() => /medicina\s+general|atenci[oó]n\s+primaria|medicina\s+familiar/i.test(doctorSpecialty || ''), [doctorSpecialty]);
   const activeModalities = isDentist
     ? DENTAL_MODALITY_LABELS
     : isImaging
@@ -223,11 +225,13 @@ export default function DoctorPatientsPanel({
     }
   }, [patients, selectedId]);
 
-  const loadDetail = async (id) => {
+  const loadDetail = async (id, { silent = false } = {}) => {
     if (!id) return;
-    setLoadingDetail(true);
-    setAiResult(null);
-    setActiveAction(null);
+    if (!silent) {
+      setLoadingDetail(true);
+      setAiResult(null);
+      setActiveAction(null);
+    }
     try {
       const res = await clinicalApi.getPatientDetail(id);
       const data = res?.data || null;
@@ -247,7 +251,7 @@ export default function DoctorPatientsPanel({
     } catch (err) {
       setFeedback({ type: 'error', text: err?.message || 'No se pudo cargar el expediente.' });
     } finally {
-      setLoadingDetail(false);
+      if (!silent) setLoadingDetail(false);
     }
   };
 
@@ -266,9 +270,9 @@ export default function DoctorPatientsPanel({
     });
   }, [patients, search]);
 
-  // Resumen dental si existe `dentalRecord` (estrictamente oculto para Imágenes Médicas, Fisioterapia y Nutrición)
+  // Resumen dental si existe `dentalRecord` (estrictamente oculto para Imágenes Médicas, Fisioterapia, Nutrición y Medicina General)
   const dentalStats = useMemo(() => {
-    if (isImaging || isPhysio || isNutrition) return null;
+    if (isImaging || isPhysio || isNutrition || isGeneralMed) return null;
     const rec = detail?.dentalRecord;
     if (!rec) return null;
     const teeth = Array.isArray(rec.teeth_json) ? rec.teeth_json : [];
@@ -522,7 +526,9 @@ export default function DoctorPatientsPanel({
               ? 'Fisioterapia y Rehabilitación Funcional'
               : isNutrition
                 ? 'Nutrición Clínica y Metabolismo'
-                : doctorSpecialty || 'Medicina Clínica',
+                : isGeneralMed
+                  ? 'Medicina General y Atención Primaria'
+                  : doctorSpecialty || 'Medicina Clínica',
         clinical_question: isDentist
           ? 'Genera una valoración ejecutiva exclusivamente odontológica y ortodóntica del paciente destacando seguridad en sillón, alergias, manejo de anestesia y prioridades bucodentales.'
           : isImaging
@@ -531,7 +537,9 @@ export default function DoctorPatientsPanel({
               ? 'Genera una valoración ejecutiva exclusivamente de Fisioterapia y Rehabilitación Funcional del paciente destacando dolor EVA, mapa corporal, seguridad cardiopulmonar/alergias en sesión y prioridades terapéuticas. No menciones odontología ni imágenes médicas.'
               : isNutrition
                 ? 'Genera una valoración ejecutiva exclusivamente de Nutrición Clínica y Metabolismo del paciente destacando composición corporal, metas calóricas, carga glucémica, alergias/intolerancias e interacciones fármaco-nutriente. No menciones odontología, fisioterapia ni imágenes médicas.'
-                : 'Genera una valoración ejecutiva integral del expediente médico destacando riesgos, interacciones y próximos pasos prioritarios.',
+                : isGeneralMed
+                  ? 'Genera una valoración ejecutiva de Medicina General y Atención Primaria integrando obligatoriamente los signos vitales y antropometría registrados (estatura, peso, IMC, pulso cardíaco, presión arterial, frecuencia respiratoria, temperatura, SpO2 y glucemia), los antecedentes de registro (alergias, condiciones crónicas, tipo de sangre, edad) y las áreas médicas donde el paciente tiene procesos activos, proponiendo recomendaciones concretas y prioridades de derivación.'
+                  : 'Genera una valoración ejecutiva integral del expediente médico destacando riesgos, interacciones y próximos pasos prioritarios.',
       });
       const envelope = res?.data || {};
       const data = envelope?.data || envelope;
@@ -544,7 +552,9 @@ export default function DoctorPatientsPanel({
               ? 'Valoración de Fisioterapia y Rehabilitación IA Higea'
               : isNutrition
                 ? 'Valoración de Nutrición Clínica y Metabolismo IA Higea'
-                : 'Valoración Clínica Integral IA Higea',
+                : isGeneralMed
+                  ? 'Valoración Integral de Medicina General IA Higea'
+                  : 'Valoración Clínica Integral IA Higea',
         body: data.direct_answer || data.general_multidisciplinary_advice || 'Evaluación generada.',
         allergyAdvice: data.allergy_advice,
         chronicAdvice: data.chronic_advice,
@@ -1215,7 +1225,7 @@ export default function DoctorPatientsPanel({
 
                     <div className="higea-card" style={{ padding: '1.1rem' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.71rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#0D9488' }}>
-                        <Calendar size={14} /> Citas y Asistencia ({isDentist ? 'Ortodoncia' : isImaging ? 'Imágenes Médicas' : isPhysio ? 'Fisioterapia' : isNutrition ? 'Nutrición' : 'Tu Área'})
+                        <Calendar size={14} /> Citas y Asistencia ({isDentist ? 'Ortodoncia' : isImaging ? 'Imágenes Médicas' : isPhysio ? 'Fisioterapia' : isNutrition ? 'Nutrición' : isGeneralMed ? 'Medicina General' : 'Tu Área'})
                       </div>
                       {detail.appointment_summary ? (
                         <div style={{ marginTop: '0.28rem', display: 'flex', flexDirection: 'column', gap: '0.22rem' }}>
@@ -1244,9 +1254,10 @@ export default function DoctorPatientsPanel({
                     </div>
                   </div>
 
-                  {/* Resultado del Asistente Especialista IA (Blanco limpio con acento teal) */}
+                  {/* Resultado del Asistente Especialista IA (Blanco limpio con acento teal, igual en todos los dashboards) */}
                   {aiResult && (
                     <div
+                      id="higea-ai-summary-card"
                       className="higea-card higea-card-swap"
                       style={{ position: 'relative', overflow: 'hidden', padding: '1.3rem', borderColor: 'rgba(13, 148, 136, 0.28)' }}
                     >
@@ -1263,19 +1274,19 @@ export default function DoctorPatientsPanel({
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.65rem', marginTop: '0.85rem' }}>
                           {aiResult.allergyAdvice && (
                             <div style={{ padding: '0.75rem', borderRadius: '12px', backgroundColor: '#FEF2F2', border: '1px solid rgba(239, 68, 68, 0.22)', fontSize: '0.78rem', color: '#991B1B' }}>
-                              <strong style={{ display: 'block', marginBottom: '0.18rem' }}>Alergias</strong>
+                              <strong style={{ display: 'block', marginBottom: '0.18rem' }}>Recomendación en Alergias</strong>
                               {aiResult.allergyAdvice}
                             </div>
                           )}
                           {aiResult.chronicAdvice && (
                             <div style={{ padding: '0.75rem', borderRadius: '12px', backgroundColor: '#FFFBEB', border: '1px solid rgba(245, 158, 11, 0.25)', fontSize: '0.78rem', color: '#92400E' }}>
-                              <strong style={{ display: 'block', marginBottom: '0.18rem' }}>Condiciones crónicas</strong>
+                              <strong style={{ display: 'block', marginBottom: '0.18rem' }}>Manejo de Condiciones Crónicas</strong>
                               {aiResult.chronicAdvice}
                             </div>
                           )}
                           {aiResult.medAdvice && (
                             <div style={{ padding: '0.75rem', borderRadius: '12px', backgroundColor: '#F4FAF9', border: '1px solid rgba(13, 148, 136, 0.2)', fontSize: '0.78rem', color: '#0F766E' }}>
-                              <strong style={{ display: 'block', marginBottom: '0.18rem' }}>Medicación</strong>
+                              <strong style={{ display: 'block', marginBottom: '0.18rem' }}>Seguridad en Medicación</strong>
                               {aiResult.medAdvice}
                             </div>
                           )}
@@ -1303,6 +1314,24 @@ export default function DoctorPatientsPanel({
                         </div>
                       )}
                     </div>
+                  )}
+
+                  {/* Panel exclusivo de Medicina General: Áreas activas, Signos Vitales + IA y Referencia a otras áreas */}
+                  {isGeneralMed && (
+                    <GeneralMedPrimaryControlCard
+                      detail={detail}
+                      onRefreshPatient={async () => {
+                        await loadDetail(detail.id, { silent: true });
+                        onDataChanged?.();
+                      }}
+                      onRunAiSummary={async () => {
+                        await handleRunClinicalAiSummary();
+                        setTimeout(() => {
+                          document.getElementById('higea-ai-summary-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        }, 120);
+                      }}
+                      aiBusy={aiBusyId === 'ai-ehr'}
+                    />
                   )}
 
                   {/* Línea de tiempo clínica unificada */}
@@ -1691,6 +1720,22 @@ export default function DoctorPatientsPanel({
                                     </>
                                   )}
                                 </div>
+                                {ap.preparation_notes && (
+                                  <div
+                                    style={{
+                                      padding: '0.55rem 0.72rem',
+                                      borderRadius: '9px',
+                                      backgroundColor: '#F0FDFA',
+                                      border: '1px solid rgba(13, 148, 136, 0.22)',
+                                      fontSize: '0.73rem',
+                                      color: '#1E293B',
+                                      lineHeight: 1.45,
+                                      whiteSpace: 'pre-line',
+                                    }}
+                                  >
+                                    {ap.preparation_notes}
+                                  </div>
+                                )}
                                 {ap.status !== 'cancelled' && (
                                   <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', paddingTop: '0.35rem', borderTop: '1px solid rgba(15, 23, 42, 0.06)' }}>
                                     <button

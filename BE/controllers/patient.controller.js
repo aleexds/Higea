@@ -15,7 +15,7 @@ async function getPatientOverview(req, res, next) {
   try {
     const patient = await findOwnPatient(req.user.id);
 
-    const [approvedReports, medications, appointments] = await Promise.all([
+    const [approvedReports, medications, appointments, generalRec, nutritionRec, physioRec] = await Promise.all([
       db.DiagnosticReport.findAll({
         where: { patient_id: patient.id, status: 'approved' }, // Regla crítica RF-07 / RF-10
         include: [
@@ -34,6 +34,15 @@ async function getPatientOverview(req, res, next) {
         include: [{ model: db.User, as: 'doctor', attributes: ['id', 'full_name', 'specialty'] }],
         order: [['scheduled_at', 'ASC']],
       }),
+      db.GeneralMedicineRecord
+        ? db.GeneralMedicineRecord.findOne({ where: { patient_id: patient.id } })
+        : Promise.resolve(null),
+      db.NutritionRecord
+        ? db.NutritionRecord.findOne({ where: { patient_id: patient.id } })
+        : Promise.resolve(null),
+      db.PhysioRecord
+        ? db.PhysioRecord.findOne({ where: { patient_id: patient.id } })
+        : Promise.resolve(null),
     ]);
 
     return res.status(200).json({
@@ -43,6 +52,33 @@ async function getPatientOverview(req, res, next) {
         approved_reports: approvedReports,
         active_medications: medications,
         appointments,
+        general_vitals: generalRec
+          ? {
+              systolic_bp: generalRec.systolic_bp,
+              diastolic_bp: generalRec.diastolic_bp,
+              heart_rate_bpm: generalRec.heart_rate_bpm,
+              spo2_pct: generalRec.spo2_pct,
+              blood_glucose_mg_dl: generalRec.blood_glucose_mg_dl,
+              weight_kg: generalRec.weight_kg,
+              height_cm: generalRec.height_cm,
+              temperature_c: generalRec.temperature_c,
+              updated_at: generalRec.updated_at || generalRec.updatedAt,
+            }
+          : null,
+        nutrition_summary: nutritionRec
+          ? {
+              kcal_target: nutritionRec.kcal_target,
+              weight_kg: nutritionRec.weight_kg,
+              water_ml_target: nutritionRec.water_ml_target,
+            }
+          : null,
+        physio_summary: physioRec
+          ? {
+              eva_rest: physioRec.eva_rest,
+              eva_load: physioRec.eva_load,
+              exercise_count: Array.isArray(physioRec.exercise_plan_json) ? physioRec.exercise_plan_json.length : 0,
+            }
+          : null,
       },
     });
   } catch (err) {

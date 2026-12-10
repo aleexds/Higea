@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   RotateCcw,
+  Stethoscope,
 } from 'lucide-react';
 import { clinicalApi } from '../../services/clinicalApi';
 
@@ -456,6 +457,9 @@ export default function DoctorAppointmentsPanel({ appointments = [], patients = 
                 const isTele = appt.modality === 'telehealth';
                 const isActive = appt.status === 'scheduled' || appt.status === 'confirmed';
                 const isConfirming = confirmDeleteId === appt.id;
+                const isGeneralMedReferral = /primer\s+control\s+medicina\s+general/i.test(
+                  `${appt.reason || ''} ${appt.preparation_notes || ''}`
+                );
 
                 return (
                   <div key={appt.id} className="higea-card" style={{ padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -465,9 +469,29 @@ export default function DoctorAppointmentsPanel({ appointments = [], patients = 
                         {isTele ? 'Teleconsulta' : 'Presencial'}
                         {appt.medical_area ? ` · ${appt.medical_area}` : ''}
                       </span>
-                      <span style={{ fontSize: '0.7rem', fontWeight: 600, padding: '0.2rem 0.58rem', borderRadius: '999px', backgroundColor: st.bg, color: st.color }}>
-                        {appt.attendance_status === 'present' ? 'Presente' : appt.attendance_status === 'absent' ? 'Ausente' : st.label}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                        {isGeneralMedReferral && (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.28rem',
+                              fontSize: '0.67rem',
+                              fontWeight: 700,
+                              padding: '0.18rem 0.55rem',
+                              borderRadius: '999px',
+                              backgroundColor: 'rgba(13, 148, 136, 0.14)',
+                              color: '#0F766E',
+                            }}
+                          >
+                            <Stethoscope size={11} />
+                            Primer control medicina general
+                          </span>
+                        )}
+                        <span style={{ fontSize: '0.7rem', fontWeight: 600, padding: '0.2rem 0.58rem', borderRadius: '999px', backgroundColor: st.bg, color: st.color }}>
+                          {appt.attendance_status === 'present' ? 'Presente' : appt.attendance_status === 'absent' ? 'Ausente' : st.label}
+                        </span>
+                      </div>
                     </div>
 
                     <div>
@@ -478,6 +502,23 @@ export default function DoctorAppointmentsPanel({ appointments = [], patients = 
                         {appt.reason}
                       </p>
                     </div>
+
+                    {appt.preparation_notes && (
+                      <div
+                        style={{
+                          padding: '0.62rem 0.78rem',
+                          borderRadius: '10px',
+                          backgroundColor: '#F0FDFA',
+                          border: '1px solid rgba(13, 148, 136, 0.22)',
+                          fontSize: '0.75rem',
+                          color: '#1E293B',
+                          lineHeight: 1.48,
+                          whiteSpace: 'pre-line',
+                        }}
+                      >
+                        {appt.preparation_notes}
+                      </div>
+                    )}
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.48rem', fontSize: '0.79rem', color: '#64748B' }}>
                       <Calendar size={14} color="#0D9488" />

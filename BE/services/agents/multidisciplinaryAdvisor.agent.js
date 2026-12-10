@@ -45,6 +45,21 @@ function isNutritionAreaName(area) {
   return /nutrici[oó]n|diet[eé]t|metabolis/i.test(String(area || ''));
 }
 
+function isGeneralMedAreaName(area) {
+  return /medicina\s+general|atenci[oó]n\s+primaria|medicina\s+familiar|consulta\s+general/i.test(String(area || ''));
+}
+
+const GENERAL_MEDICINE_SYSTEM_PROMPT = `Eres el Especialista en Medicina General y Atención Primaria de Higea Costa Rica.
+Tu alcance es ESTRICTAMENTE de Medicina General, Atención Primaria, Signos Vitales, Control de Enfermedades Crónicas, Diagnóstico CIE-10, Farmacología Clínica y Medicina Preventiva.
+
+REGLAS CLÍNICAS ESTRICTAS DE PRIVACIDAD Y ESPECIALIDAD:
+1. Trabaja EXCLUSIVAMENTE dentro del ámbito de Medicina General y Atención Primaria. PROHIBIDO mencionar, inferir u opinar sobre odontología, ortodoncia, piezas dentales, sillón dental, rayos X externos de otra área, fisioterapia/goniometría o planes dietéticos de nutrición externa.
+2. Utiliza las alergias, condiciones crónicas y medicación activa del paciente ÚNICAMENTE para su seguridad en consulta de Medicina General (prescripción segura, control tensional/glucémico, signos de alarma y medicina preventiva).
+3. NUNCA inventes alergias, diagnósticos ni medicamentos que no figuren en el expediente proporcionado.
+4. En "specialist_recommendations", incluye únicamente subáreas pertinentes a Medicina General / Atención Primaria (ej. Control Cardiometabólico, Medicina Preventiva, Farmacovigilancia, Seguimiento Clínico).
+5. Redacta en español clínico claro y profesional de Costa Rica en texto plano (sin Markdown, sin asteriscos ni viñetas con guiones).
+6. Responde EXCLUSIVAMENTE con un objeto JSON válido con las claves exactas solicitadas.`;
+
 const NUTRITION_DOCTOR_SYSTEM_PROMPT = `Eres el Especialista Clínico en Nutrición Clínica y Metabolismo de Higea Costa Rica.
 Tu alcance es ESTRICTAMENTE de Nutrición Clínica, Metabolismo, Antropometría, Composición Corporal, Dietoterapia, Alergias/Intolerancias Alimentarias, Biomarcadores Nutricionales e Interacciones Fármaco-Nutriente.
 
@@ -140,6 +155,7 @@ async function loadFullPatientDossier(patientId, { callerScope = 'general' } = {
       ...(includeDental ? [{ model: db.DentalRecord, as: 'dentalRecord', required: false }] : []),
       ...(includePhysio && db.PhysioRecord ? [{ model: db.PhysioRecord, as: 'physioRecord', required: false }] : []),
       ...(includeNutrition && db.NutritionRecord ? [{ model: db.NutritionRecord, as: 'nutritionRecord', required: false }] : []),
+      ...(callerScope === 'general_medicine' && db.GeneralMedicineRecord ? [{ model: db.GeneralMedicineRecord, as: 'generalMedicineRecord', required: false }] : []),
     ],
   });
   if (!patient) {
@@ -276,6 +292,33 @@ async function loadFullPatientDossier(patientId, { callerScope = 'general' } = {
               ai_nutrition_summary: patient.nutritionRecord.ai_nutrition_summary || null,
             }
           : null,
+      general_medicine_summary:
+        callerScope === 'general_medicine' && patient.generalMedicineRecord
+          ? {
+              weight_kg: Number(patient.generalMedicineRecord.weight_kg) || null,
+              height_cm: Number(patient.generalMedicineRecord.height_cm) || null,
+              bmi:
+                Number(patient.generalMedicineRecord.height_cm) > 0
+                  ? Number(
+                      (
+                        Number(patient.generalMedicineRecord.weight_kg) /
+                        Math.pow(Number(patient.generalMedicineRecord.height_cm) / 100, 2)
+                      ).toFixed(1)
+                    )
+                  : null,
+              systolic_bp: Number(patient.generalMedicineRecord.systolic_bp) || null,
+              diastolic_bp: Number(patient.generalMedicineRecord.diastolic_bp) || null,
+              heart_rate_bpm: Number(patient.generalMedicineRecord.heart_rate_bpm) || null,
+              respiratory_rate: Number(patient.generalMedicineRecord.respiratory_rate) || null,
+              temperature_c: Number(patient.generalMedicineRecord.temperature_c) || null,
+              spo2_pct: Number(patient.generalMedicineRecord.spo2_pct) || null,
+              blood_glucose_mg_dl: Number(patient.generalMedicineRecord.blood_glucose_mg_dl) || null,
+              chief_complaint: patient.generalMedicineRecord.chief_complaint || null,
+              primary_diagnosis: patient.generalMedicineRecord.primary_diagnosis || null,
+              cie10_code: patient.generalMedicineRecord.cie10_code || null,
+              clinical_alerts: patient.generalMedicineRecord.clinical_alerts || null,
+            }
+          : null,
       imaging_studies: imagingStudiesSummary,
       recent_reports: recentReports.map((r) => ({
         id: r.id,
@@ -390,8 +433,10 @@ async function generatePersonalizedClinicalAdvice({
     callerScope ||
     (dentalOnly === true
       ? 'dental'
-      : /nutrici[oó]n|diet[eé]t|metabolis/i.test(specialtyFocus || '')
-        ? 'nutrition'
+      : /medicina\s+general|atenci[oó]n\s+primaria|medicina\s+familiar/i.test(specialtyFocus || '')
+        ? 'general_medicine'
+        : /nutrici[oó]n|diet[eé]t|metabolis/i.test(specialtyFocus || '')
+          ? 'nutrition'
         : /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol|terapia\s+f[ií]sica/i.test(specialtyFocus || '')
           ? 'physio'
           : /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(specialtyFocus || '')
@@ -404,10 +449,11 @@ async function generatePersonalizedClinicalAdvice({
   const isImagingScope = effectiveScope === 'imaging';
   const isPhysioScope = effectiveScope === 'physio';
   const isNutritionScope = effectiveScope === 'nutrition';
+  const isGeneralMedScope = effectiveScope === 'general_medicine';
 
   const { patient, dossier } = await loadFullPatientDossier(patientId, { callerScope: effectiveScope });
 
-  const normalizedTeeth = isImagingScope || isPhysioScope || isNutritionScope
+  const normalizedTeeth = isImagingScope || isPhysioScope || isNutritionScope || isGeneralMedScope
     ? []
     : Array.isArray(teethFindings) && teethFindings.length > 0
       ? teethFindings.map((t) => ({
@@ -419,7 +465,7 @@ async function generatePersonalizedClinicalAdvice({
         }))
       : dossier.dental_summary?.flagged_teeth || [];
 
-  const proceduresList = isImagingScope || isPhysioScope || isNutritionScope
+  const proceduresList = isImagingScope || isPhysioScope || isNutritionScope || isGeneralMedScope
     ? []
     : Array.isArray(plannedProcedures) && plannedProcedures.length > 0
       ? plannedProcedures
@@ -433,9 +479,11 @@ async function generatePersonalizedClinicalAdvice({
         ? dossier.assigned_areas.filter(isPhysioAreaName)
         : isNutritionScope
           ? dossier.assigned_areas.filter(isNutritionAreaName)
-          : dossier.assigned_areas;
+          : isGeneralMedScope
+            ? dossier.assigned_areas.filter(isGeneralMedAreaName)
+            : dossier.assigned_areas;
 
-  const scopedReports = isPhysioScope || isNutritionScope
+  const scopedReports = isPhysioScope || isNutritionScope || isGeneralMedScope
     ? []
     : isDentalScope
       ? dossier.recent_reports.filter(
@@ -482,10 +530,10 @@ async function generatePersonalizedClinicalAdvice({
   const scopedDossier = {
     ...dossier,
     assigned_areas: scopedAreas,
-    dental_summary: isImagingScope || isPhysioScope || isNutritionScope ? null : dossier.dental_summary,
+    dental_summary: isImagingScope || isPhysioScope || isNutritionScope || isGeneralMedScope ? null : dossier.dental_summary,
     physio_summary: isPhysioScope ? dossier.physio_summary : null,
     nutrition_summary: isNutritionScope ? dossier.nutrition_summary : null,
-    imaging_studies: isDentalScope || isPhysioScope || isNutritionScope ? [] : dossier.imaging_studies,
+    imaging_studies: isDentalScope || isPhysioScope || isNutritionScope || isGeneralMedScope ? [] : dossier.imaging_studies,
     recent_reports: scopedReports,
     recent_appointments: scopedAppointments,
   };
@@ -496,7 +544,26 @@ async function generatePersonalizedClinicalAdvice({
     fallbackPatientExplanation
   );
 
-  const contextPayload = isNutritionScope
+  const contextPayload = isGeneralMedScope
+    ? {
+        paciente: {
+          nombre: dossier.full_name,
+          edad_anos: dossier.age_years,
+          sexo: dossier.gender,
+          tipo_sangre: dossier.blood_type,
+          estado_clinico: dossier.clinical_status,
+          areas_activas_del_paciente: dossier.assigned_areas,
+          seguro: dossier.insurance_info,
+        },
+        alergias_registradas: dossier.allergies,
+        condiciones_cronicas: dossier.chronic_conditions,
+        medicacion_activa: dossier.active_medications,
+        signos_vitales_y_antropometria_actuales: dossier.general_medicine_summary,
+        citas_recientes: dossier.recent_appointments,
+        enfoque_solicitado: specialtyFocus,
+        pregunta_del_especialista: clinicalQuestion || null,
+      }
+    : isNutritionScope
     ? {
         paciente: {
           nombre: dossier.full_name,
@@ -655,15 +722,17 @@ Devuelve EXCLUSIVAMENTE un objeto JSON con exactamente estas claves:
 }`;
 
   const llm = await callLLM({
-    systemPrompt: isNutritionScope
-      ? NUTRITION_DOCTOR_SYSTEM_PROMPT
-      : isPhysioScope
-        ? PHYSIO_DOCTOR_SYSTEM_PROMPT
-        : isDentalScope
-          ? ORTHODONTICS_DENTAL_SYSTEM_PROMPT
-          : isImagingScope
-            ? IMAGING_DOCTOR_SYSTEM_PROMPT
-            : MULTIDISCIPLINARY_DOCTOR_SYSTEM_PROMPT,
+    systemPrompt: isGeneralMedScope
+      ? GENERAL_MEDICINE_SYSTEM_PROMPT
+      : isNutritionScope
+        ? NUTRITION_DOCTOR_SYSTEM_PROMPT
+        : isPhysioScope
+          ? PHYSIO_DOCTOR_SYSTEM_PROMPT
+          : isDentalScope
+            ? ORTHODONTICS_DENTAL_SYSTEM_PROMPT
+            : isImagingScope
+              ? IMAGING_DOCTOR_SYSTEM_PROMPT
+              : MULTIDISCIPLINARY_DOCTOR_SYSTEM_PROMPT,
     userPrompt,
     responseJson: true,
     temperature: 0.2,
