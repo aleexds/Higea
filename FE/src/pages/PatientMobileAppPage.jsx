@@ -68,9 +68,24 @@ export default function PatientMobileAppPage() {
   }, []);
 
   useEffect(() => {
-    if (isMobileViewport) {
-      loadOverview();
-    }
+    if (!isMobileViewport) return undefined;
+    loadOverview();
+
+    // Sincronización automática en vivo al regresar a la app o cada 30s para reflejar cambios de los doctores
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadOverview();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const intervalId = setInterval(loadOverview, 30000);
+
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      clearInterval(intervalId);
+    };
   }, [isMobileViewport, loadOverview]);
 
   const handleLogout = async () => {

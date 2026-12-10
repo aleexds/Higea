@@ -15,7 +15,16 @@ async function getPatientOverview(req, res, next) {
   try {
     const patient = await findOwnPatient(req.user.id);
 
-    const [approvedReports, medications, appointments, generalRec, nutritionRec, physioRec] = await Promise.all([
+    const [
+      approvedReports,
+      studiesCount,
+      medications,
+      appointments,
+      generalRec,
+      nutritionRec,
+      physioRec,
+      dentalRec,
+    ] = await Promise.all([
       db.DiagnosticReport.findAll({
         where: { patient_id: patient.id, status: 'approved' }, // Regla crítica RF-07 / RF-10
         include: [
@@ -24,9 +33,13 @@ async function getPatientOverview(req, res, next) {
         ],
         order: [['validated_at', 'DESC']],
       }),
+      db.DiagnosticStudy ? db.DiagnosticStudy.count({ where: { patient_id: patient.id } }) : Promise.resolve(0),
       db.Medication.findAll({
         where: { patient_id: patient.id, status: 'active' },
-        include: [{ model: db.MedicationSchedule, as: 'schedules' }],
+        include: [
+          { model: db.MedicationSchedule, as: 'schedules' },
+          { model: db.User, as: 'doctor', attributes: ['id', 'full_name', 'specialty'] },
+        ],
         order: [['start_date', 'DESC']],
       }),
       db.Appointment.findAll({
@@ -43,7 +56,13 @@ async function getPatientOverview(req, res, next) {
       db.PhysioRecord
         ? db.PhysioRecord.findOne({ where: { patient_id: patient.id } })
         : Promise.resolve(null),
+      db.DentalRecord
+        ? db.DentalRecord.findOne({ where: { patient_id: patient.id } })
+        : Promise.resolve(null),
     ]);
+
+    const gmPrescriptions = Array.isArray(generalRec?.prescriptions_json) ? generalRec.prescriptions_json : [];
+    const gmLabOrders = Array.isArray(generalRec?.lab_orders_json) ? generalRec.lab_orders_json : [];
 
     return res.status(200).json({
       success: true,
@@ -57,11 +76,17 @@ async function getPatientOverview(req, res, next) {
               systolic_bp: generalRec.systolic_bp,
               diastolic_bp: generalRec.diastolic_bp,
               heart_rate_bpm: generalRec.heart_rate_bpm,
+              respiratory_rate: generalRec.respiratory_rate,
               spo2_pct: generalRec.spo2_pct,
               blood_glucose_mg_dl: generalRec.blood_glucose_mg_dl,
               weight_kg: generalRec.weight_kg,
               height_cm: generalRec.height_cm,
               temperature_c: generalRec.temperature_c,
+              primary_diagnosis: generalRec.primary_diagnosis,
+              cie10_code: generalRec.cie10_code,
+              cardiovascular_risk_pct: generalRec.cardiovascular_risk_pct,
+              prescriptions: gmPrescriptions,
+              lab_orders_count: gmLabOrders.length,
               updated_at: generalRec.updated_at || generalRec.updatedAt,
             }
           : null,
@@ -69,16 +94,41 @@ async function getPatientOverview(req, res, next) {
           ? {
               kcal_target: nutritionRec.kcal_target,
               weight_kg: nutritionRec.weight_kg,
+              body_fat_pct: nutritionRec.body_fat_pct,
+              muscle_mass_pct: nutritionRec.muscle_mass_pct,
               water_ml_target: nutritionRec.water_ml_target,
+              primary_goal: nutritionRec.primary_goal,
+              dietary_pattern: nutritionRec.dietary_pattern,
+              updated_at: nutritionRec.updated_at || nutritionRec.updatedAt,
             }
           : null,
         physio_summary: physioRec
           ? {
+              primary_diagnosis: physioRec.primary_diagnosis,
               eva_rest: physioRec.eva_rest,
               eva_load: physioRec.eva_load,
+              sessions_completed: physioRec.sessions_completed,
+              sessions_planned: physioRec.sessions_planned,
+              pain_zones_count: Array.isArray(physioRec.pain_zones_json) ? physioRec.pain_zones_json.length : 0,
               exercise_count: Array.isArray(physioRec.exercise_plan_json) ? physioRec.exercise_plan_json.length : 0,
+              updated_at: physioRec.updated_at || physioRec.updatedAt,
             }
           : null,
+        dental_summary: dentalRec
+          ? {
+              oral_health_score: dentalRec.oral_health_score,
+              occlusion_class: dentalRec.occlusion_class,
+              caries_count: dentalRec.caries_count,
+              missing_count: dentalRec.missing_count,
+              crooked_count: dentalRec.crooked_count,
+              updated_at: dentalRec.updated_at || dentalRec.updatedAt,
+            }
+          : null,
+        imaging_summary: {
+          studies_count: Number(studiesCount) || 0,
+          approved_reports_count: approvedReports.length,
+        },
+        synced_at: new Date().toISOString(),
       },
     });
   } catch (err) {
