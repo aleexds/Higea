@@ -79,6 +79,7 @@ module.exports = (sequelize, DataTypes) => {
     Patient.hasOne(models.DentalRecord, { foreignKey: 'patient_id', as: 'dentalRecord' });
     Patient.hasOne(models.PhysioRecord, { foreignKey: 'patient_id', as: 'physioRecord' });
     Patient.hasOne(models.NutritionRecord, { foreignKey: 'patient_id', as: 'nutritionRecord' });
+    Patient.hasOne(models.GeneralMedicineRecord, { foreignKey: 'patient_id', as: 'generalMedicineRecord' });
   };
 
   return Patient;

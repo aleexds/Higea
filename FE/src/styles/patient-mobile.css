@@ -1,0 +1,322 @@
+/* ==========================================================================
+   HIGEA — PORTAL DE PACIENTE (EXCLUSIVO MÓVIL · NATIVE APP SHELL & MOTION)
+   ========================================================================== */
+
+.pm-app-root {
+  min-height: 100dvh;
+  width: 100%;
+  background: linear-gradient(180deg, #effaf8 0%, #f8fafc 38%, #f1f5f9 100%);
+  color: #0f172a;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+/* ---------- SPLASH SCREEN CINEMÁTICO (1. Nombre -> 2. Slogan -> 3. Apertura) ---------- */
+.pm-splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  background: radial-gradient(circle at 20% 15%, rgba(20, 184, 166, 0.22) 0%, transparent 50%),
+    radial-gradient(circle at 85% 82%, rgba(13, 148, 136, 0.2) 0%, transparent 55%),
+    linear-gradient(160deg, #041d24 0%, #072c35 55%, #0a3c44 100%);
+  color: #ffffff;
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease;
+}
+
+.pm-splash-overlay.pm-splash-exit {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pm-splash-orb {
+  position: absolute;
+  width: 260px;
+  height: 260px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.34) 0%, rgba(20, 184, 166, 0) 70%);
+  filter: blur(24px);
+  animation: pmOrbPulse 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.pm-splash-emblem {
+  width: 68px;
+  height: 68px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #14b8a6 0%, #0d9488 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 20px 45px -12px rgba(20, 184, 166, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  opacity: 0;
+  transform: scale(0.72) translateY(16px);
+  animation: pmNameReveal 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
+}
+
+.pm-splash-brand {
+  margin: 1.15rem 0 0;
+  font-family: var(--font-display, 'Space Grotesk', sans-serif);
+  font-size: 2.35rem;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  color: #ffffff;
+  opacity: 0;
+  filter: blur(8px);
+  transform: translateY(14px) scale(0.95);
+  animation: pmBrandFocus 0.78s cubic-bezier(0.22, 1, 0.36, 1) 0.22s forwards;
+}
+
+.pm-splash-divider {
+  width: 0;
+  height: 2px;
+  margin: 0.95rem 0 0.85rem;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, #5eead4 50%, transparent 100%);
+  animation: pmLineExpand 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.92s forwards;
+}
+
+.pm-splash-slogan {
+  margin: 0;
+  max-width: 280px;
+  text-align: center;
+  font-size: 0.94rem;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  line-height: 1.5;
+  color: rgba(204, 251, 241, 0.92);
+  opacity: 0;
+  transform: translateY(14px);
+  animation: pmSloganReveal 0.72s cubic-bezier(0.22, 1, 0.36, 1) 1.08s forwards;
+}
+
+@keyframes pmOrbPulse {
+  0%, 100% { transform: scale(0.95); opacity: 0.7; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes pmNameReveal {
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes pmBrandFocus {
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0) scale(1);
+    letter-spacing: 0.2em;
+    text-indent: 0.2em;
+  }
+}
+
+@keyframes pmLineExpand {
+  to {
+    width: 118px;
+  }
+}
+
+@keyframes pmSloganReveal {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---------- TRANSICIONES DE PESTAÑAS Y DESLIZAMIENTO ---------- */
+.pm-tab-stage {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  min-height: 100dvh;
+  touch-action: pan-y;
+}
+
+.pm-slide-from-right {
+  animation: pmSlideFromRight 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pm-slide-from-left {
+  animation: pmSlideFromLeft 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pmSlideFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(34px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pmSlideFromLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-34px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Entrada escalonada de tarjetas del Home */
+.pm-stagger {
+  opacity: 0;
+  transform: translateY(16px);
+  animation: pmCardUp 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pm-stagger-1 { animation-delay: 0.05s; }
+.pm-stagger-2 { animation-delay: 0.13s; }
+.pm-stagger-3 { animation-delay: 0.21s; }
+.pm-stagger-4 { animation-delay: 0.29s; }
+.pm-stagger-5 { animation-delay: 0.37s; }
+
+@keyframes pmCardUp {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Carrusel horizontal con snap nativo */
+.pm-h-carousel {
+  display: flex;
+  gap: 0.72rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  padding: 0.15rem 1.1rem 0.35rem;
+  margin: 0 -1.1rem;
+  scrollbar-width: none;
+}
+
+.pm-h-carousel::-webkit-scrollbar {
+  display: none;
+}
+
+.pm-carousel-card {
+  flex: 0 0 144px;
+  scroll-snap-align: start;
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 0.92rem;
+  border: 1px solid rgba(13, 148, 136, 0.14);
+  box-shadow: 0 10px 26px -16px rgba(15, 23, 42, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  transition: transform 0.18s ease;
+}
+
+.pm-carousel-card:active {
+  transform: scale(0.96);
+}
+
+/* Tarjeta táctil */
+.pm-tap-card {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+}
+
+.pm-tap-card:active {
+  transform: scale(0.975);
+}
+
+/* ---------- BARRA DE NAVEGACIÓN INFERIOR (SOLO ICONOS VISIBLES) ---------- */
+.pm-bottom-nav-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 900;
+  padding: 0.55rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+}
+
+.pm-bottom-nav {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 440px;
+  height: 66px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(13, 148, 136, 0.18);
+  box-shadow: 0 18px 42px -14px rgba(15, 23, 42, 0.26), 0 4px 12px -4px rgba(13, 148, 136, 0.12);
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  align-items: center;
+  padding: 0 0.45rem;
+}
+
+.pm-nav-btn {
+  position: relative;
+  height: 52px;
+  border: none;
+  background: transparent;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  cursor: pointer;
+  transition: color 0.22s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.22s ease;
+}
+
+.pm-nav-btn:active {
+  transform: scale(0.88);
+}
+
+.pm-nav-btn.is-active {
+  color: #ffffff;
+  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
+  box-shadow: 0 10px 22px -8px rgba(13, 148, 136, 0.72);
+  transform: translateY(-4px) scale(1.04);
+}
+
+.pm-nav-dot {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f43f5e;
+  border: 1.5px solid #ffffff;
+}
+
+/* ---------- PANTALLA DE BLOQUEO SOLO MÓVIL ---------- */
+.pm-lock-screen {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  background: radial-gradient(circle at 18% 20%, rgba(20, 184, 166, 0.15) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(13, 148, 136, 0.12) 0%, transparent 45%),
+    linear-gradient(160deg, #f0fdfa 0%, #f8fafc 55%, #eef2f6 100%);
+}
+
+.pm-phone-float {
+  animation: pmPhoneFloat 3.2s ease-in-out infinite;
+}
+
+@keyframes pmPhoneFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}

@@ -367,6 +367,94 @@ async function nutritionMetabolicPrognosis(req, res, next) {
   }
 }
 
+async function generalMedTriageDx(req, res, next) {
+  try {
+    const result = await agents.runGeneralMedTriageDx({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      chiefComplaint: req.body.chief_complaint || '',
+      vitals: req.body.vitals || {},
+      systemFindings: req.body.system_findings || {},
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function generalMedRxCheck(req, res, next) {
+  try {
+    const result = await agents.runGeneralMedRxCheck({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      medicationName: req.body.medication_name || '',
+      dosage: req.body.dosage || '',
+      frequency: req.body.frequency || '',
+      duration: req.body.duration || '',
+      indication: req.body.indication || '',
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function generalMedVoiceSoap(req, res, next) {
+  try {
+    const result = await agents.runGeneralMedVoiceSoap({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      dictationText: req.body.dictation_text || '',
+      vitals: req.body.vitals || {},
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function generalMedOrganCompare(req, res, next) {
+  try {
+    const result = await agents.runGeneralMedOrganCompare({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      organKey: req.body.organ_key || 'cardiovascular',
+      vitals: req.body.vitals || {},
+      systemFindings: req.body.system_findings || {},
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function generalMedCardiometabolicSim(req, res, next) {
+  try {
+    const result = await agents.runGeneralMedCardiometabolicSim({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      vitals: req.body.vitals || {},
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function generalMedAmbientConsult(req, res, next) {
+  try {
+    const result = await agents.runGeneralMedAmbientConsult({
+      user: req.user,
+      patientId: Number(req.body.patient_id),
+      dictationText: req.body.dictation_text || '',
+      vitals: req.body.vitals || {},
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   radiologyPreAnalysis,
   medicationInteraction,
@@ -393,4 +481,10 @@ module.exports = {
   nutritionMealPlanner,
   nutritionPlateAnalyzer,
   nutritionMetabolicPrognosis,
+  generalMedTriageDx,
+  generalMedRxCheck,
+  generalMedVoiceSoap,
+  generalMedOrganCompare,
+  generalMedCardiometabolicSim,
+  generalMedAmbientConsult,
 };

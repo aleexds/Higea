@@ -23,6 +23,8 @@ import {
   ScanLine,
   Utensils,
   Mic,
+  Pill,
+  Stethoscope,
 } from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
 import DoctorValidationPanel from '../components/doctor/DoctorValidationPanel';
@@ -51,6 +53,10 @@ import NutritionBodyScanner3DPanel from '../components/doctor/nutrition/Nutritio
 import NutritionMealPlan3DPanel from '../components/doctor/nutrition/NutritionMealPlan3DPanel';
 import NutritionFoodAnalyzerPanel from '../components/doctor/nutrition/NutritionFoodAnalyzerPanel';
 import NutritionFollowupPanel from '../components/doctor/nutrition/NutritionFollowupPanel';
+import GeneralMedCommandCenter from '../components/doctor/general/GeneralMedCommandCenter';
+import GeneralMedVitals3DPanel from '../components/doctor/general/GeneralMedVitals3DPanel';
+import GeneralMedSoapPanel from '../components/doctor/general/GeneralMedSoapPanel';
+import GeneralMedRxLabPanel from '../components/doctor/general/GeneralMedRxLabPanel';
 import { clinicalApi } from '../services/clinicalApi';
 import { useAuth } from '../context/AuthContext';
 
@@ -164,6 +170,15 @@ const NUTRITION_HEADERS = {
   appointments: { title: 'Agenda de Consultas de Nutrición', subtitle: 'Gestiona controles antropométricos presenciales y seguimientos por teleconsulta.' },
 };
 
+const GENERAL_MED_HEADERS = {
+  overview: { title: 'Centro de Mando · Medicina General', subtitle: 'Atención primaria integral, signos vitales en vivo, alertas clínicas y agenda del día.' },
+  vitals3d: { title: 'Gemelo Anatómico 3D y Signos Vitales', subtitle: 'Corazón y pulmones 3D sincronizados a vitales reales, escala NEWS2 y Copiloto Diagnóstico CIE-10 con DeepSeek.' },
+  soap: { title: 'Consulta SOAP por Voz e Historia Clínica', subtitle: 'Dictado clínico en tiempo real estructurado por Escriba IA en Subjetivo, Objetivo, Análisis CIE-10 y Plan.' },
+  rx: { title: 'Receta Electrónica IA y Órdenes de Laboratorio', subtitle: 'Validador farmacológico de alergias e interacciones, receta médica PDF y gestión de laboratorios.' },
+  patients: { title: 'Pacientes de Medicina General', subtitle: 'Expediente aislado de atención primaria, alta de pacientes y Resumen Clínico IA.' },
+  appointments: { title: 'Agenda de Medicina General', subtitle: 'Consultas presenciales, controles crónicos y teleconsultas activas.' },
+};
+
 const GENERAL_HEADERS = {
   validation: { title: 'Validación y Firma Médica', subtitle: 'Revisa los borradores diagnósticos y autoriza su entrega al Portal del Paciente.' },
   patients: { title: 'Pacientes y Expediente Clínico', subtitle: 'Gestiona órdenes, estudios diagnósticos, pre-informes IA y recetas.' },
@@ -225,8 +240,9 @@ export default function DoctorDashboardPage() {
   const isImaging = useMemo(() => /im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(user?.specialty || ''), [user?.specialty]);
   const isPhysio = useMemo(() => /fisioterap|rehabilitaci[oó]n\s+(?:f[ií]sica|funcional)|kinesiol/i.test(user?.specialty || ''), [user?.specialty]);
   const isNutrition = useMemo(() => /nutrici[oó]n|diet[eé]t|metabolis/i.test(user?.specialty || ''), [user?.specialty]);
+  const isGeneralMed = useMemo(() => /medicina\s+general|atenci[oó]n\s+primaria|medicina\s+familiar/i.test(user?.specialty || ''), [user?.specialty]);
 
-  const [activeTab, setActiveTab] = useState(isDentist || isImaging || isPhysio || isNutrition ? 'overview' : 'validation');
+  const [activeTab, setActiveTab] = useState(isDentist || isImaging || isPhysio || isNutrition || isGeneralMed ? 'overview' : 'validation');
   const [patients, setPatients] = useState([]);
   const [reports, setReports] = useState([]);
   const [studies, setStudies] = useState([]);
@@ -245,6 +261,10 @@ export default function DoctorDashboardPage() {
   const [nutritionRecord, setNutritionRecord] = useState(null);
   const [savingNutrition, setSavingNutrition] = useState(false);
 
+  // Estado de Medicina General sincronizado contra MySQL
+  const [generalRecord, setGeneralRecord] = useState(null);
+  const [savingGeneral, setSavingGeneral] = useState(false);
+
   // Estado sincronizado por paciente contra MySQL (inicia sin paciente asignado para exigir selección previa)
   const [selectedPatientId, setSelectedPatientId] = useState('');
   const [loadingDentalRecord, setLoadingDentalRecord] = useState(false);
@@ -256,8 +276,8 @@ export default function DoctorDashboardPage() {
   const saveTimerRef = useRef(null);
 
   useEffect(() => {
-    setActiveTab(isDentist || isImaging || isPhysio || isNutrition ? 'overview' : 'validation');
-  }, [isDentist, isImaging, isPhysio, isNutrition]);
+    setActiveTab(isDentist || isImaging || isPhysio || isNutrition || isGeneralMed ? 'overview' : 'validation');
+  }, [isDentist, isImaging, isPhysio, isNutrition, isGeneralMed]);
 
   const selectedPatientObj = useMemo(
     () => patients.find((p) => Number(p.id) === Number(selectedPatientId)) || null,
@@ -279,7 +299,7 @@ export default function DoctorDashboardPage() {
       ]);
       const pList = Array.isArray(patientsRes?.data) ? patientsRes.data : [];
       setPatients(pList);
-      if ((isPhysio || isNutrition) && pList.length > 0) {
+      if ((isPhysio || isNutrition || isGeneralMed) && pList.length > 0) {
         setSelectedPatientId((prev) => prev || pList[0].id);
       }
       setReports(Array.isArray(reportsRes?.data) ? reportsRes.data : []);
@@ -292,7 +312,7 @@ export default function DoctorDashboardPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isImaging]);
+  }, [isImaging, isPhysio, isNutrition, isGeneralMed]);
 
   useEffect(() => {
     loadAll(false);
@@ -417,6 +437,67 @@ export default function DoctorDashboardPage() {
         return false;
       } finally {
         setSavingNutrition(false);
+      }
+    },
+    [selectedPatientId]
+  );
+
+  // Cargar y guardar expediente de Medicina General contra MySQL
+  const loadPatientGeneralRecord = useCallback(async (patientId) => {
+    if (!patientId) {
+      setGeneralRecord(null);
+      return;
+    }
+    const defaultRec = {
+      patient_id: Number(patientId),
+      systolic_bp: 120,
+      diastolic_bp: 78,
+      heart_rate_bpm: 72,
+      respiratory_rate: 16,
+      temperature_c: 36.6,
+      spo2_pct: 98,
+      blood_glucose_mg_dl: 96,
+      weight_kg: 72,
+      height_cm: 170,
+      chief_complaint: '',
+      primary_diagnosis: '',
+      cie10_code: '',
+      cardiovascular_risk_pct: 4.5,
+      clinical_alerts: '',
+      ai_clinical_summary: '',
+      system_findings: {},
+      prescriptions: [],
+      lab_orders: [],
+      vitals_history: [],
+      soap_consultations: [],
+    };
+    try {
+      const res = await clinicalApi.getPatientGeneralMedicineRecord(Number(patientId));
+      setGeneralRecord(res?.data?.record || defaultRec);
+    } catch {
+      setGeneralRecord(defaultRec);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isGeneralMed && selectedPatientId) {
+      loadPatientGeneralRecord(selectedPatientId);
+    }
+  }, [isGeneralMed, selectedPatientId, loadPatientGeneralRecord]);
+
+  const handleSaveGeneralRecord = useCallback(
+    async (nextRecord, persistToDb = true) => {
+      setGeneralRecord(nextRecord);
+      if (!persistToDb || !selectedPatientId) return true;
+      setSavingGeneral(true);
+      try {
+        const res = await clinicalApi.savePatientGeneralMedicineRecord(Number(selectedPatientId), nextRecord);
+        if (res?.data?.record) setGeneralRecord(res.data.record);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        setSavingGeneral(false);
       }
     },
     [selectedPatientId]
@@ -665,16 +746,26 @@ export default function DoctorDashboardPage() {
         { id: 'appointments', label: 'Agenda Nutrición', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
       ];
     }
+    if (isGeneralMed) {
+      return [
+        { id: 'overview', label: 'Centro de Mando', icon: LayoutDashboard, section: 'Medicina General' },
+        { id: 'vitals3d', label: 'Gemelo 3D y Vitales', icon: HeartPulse, section: 'Clínica 3D · IA' },
+        { id: 'soap', label: 'Consulta SOAP Voz', icon: Stethoscope, section: 'Clínica 3D · IA' },
+        { id: 'rx', label: 'Receta y Labs IA', icon: Pill, section: 'Clínica 3D · IA' },
+        { id: 'patients', label: 'Mis Pacientes', icon: Users, badge: patients.length, section: 'Operación Clínica' },
+        { id: 'appointments', label: 'Agenda Consulta', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
+      ];
+    }
     return [
       { id: 'validation', label: 'Validación Médica', icon: FileCheck2, badge: pendingReportsCount, badgeTone: 'amber', section: 'Operación Clínica' },
       { id: 'patients', label: 'Mis Pacientes', icon: Users, badge: patients.length, section: 'Operación Clínica' },
       { id: 'appointments', label: 'Agenda de Citas', icon: Calendar, badge: appointments.filter((a) => a.status === 'scheduled' || a.status === 'confirmed').length, section: 'Operación Clínica' },
       { id: 'ai', label: 'Asistentes IA', icon: Sparkles, section: 'Apoyo Clínico' },
     ];
-  }, [isDentist, isImaging, isPhysio, isNutrition, pendingReportsCount, patients.length, appointments, studies.length]);
+  }, [isDentist, isImaging, isPhysio, isNutrition, isGeneralMed, pendingReportsCount, patients.length, appointments, studies.length]);
 
-  const header = (isDentist ? DENTAL_HEADERS : isImaging ? IMAGING_HEADERS : isPhysio ? PHYSIO_HEADERS : isNutrition ? NUTRITION_HEADERS : GENERAL_HEADERS)[activeTab] ||
-    (isNutrition ? NUTRITION_HEADERS.overview : isPhysio ? PHYSIO_HEADERS.overview : isImaging ? IMAGING_HEADERS.overview : DENTAL_HEADERS.overview);
+  const header = (isDentist ? DENTAL_HEADERS : isImaging ? IMAGING_HEADERS : isPhysio ? PHYSIO_HEADERS : isNutrition ? NUTRITION_HEADERS : isGeneralMed ? GENERAL_MED_HEADERS : GENERAL_HEADERS)[activeTab] ||
+    (isGeneralMed ? GENERAL_MED_HEADERS.overview : isNutrition ? NUTRITION_HEADERS.overview : isPhysio ? PHYSIO_HEADERS.overview : isImaging ? IMAGING_HEADERS.overview : DENTAL_HEADERS.overview);
 
   return (
     <DashboardShell
@@ -981,6 +1072,50 @@ export default function DoctorDashboardPage() {
               nutritionRecord={nutritionRecord}
               onSaveRecord={handleSaveNutritionRecord}
               saving={savingNutrition}
+            />
+          )}
+
+          {isGeneralMed && activeTab === 'overview' && (
+            <GeneralMedCommandCenter
+              patients={patients}
+              appointments={appointments}
+              generalRecord={generalRecord}
+              selectedPatient={selectedPatientObj}
+              onNavigate={setActiveTab}
+            />
+          )}
+
+          {isGeneralMed && activeTab === 'vitals3d' && (
+            <GeneralMedVitals3DPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              generalRecord={generalRecord}
+              onSaveRecord={handleSaveGeneralRecord}
+              saving={savingGeneral}
+            />
+          )}
+
+          {isGeneralMed && activeTab === 'soap' && (
+            <GeneralMedSoapPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              generalRecord={generalRecord}
+              onSaveRecord={handleSaveGeneralRecord}
+              saving={savingGeneral}
+            />
+          )}
+
+          {isGeneralMed && activeTab === 'rx' && (
+            <GeneralMedRxLabPanel
+              patients={patients}
+              selectedPatientId={selectedPatientId}
+              onSelectPatient={(id) => setSelectedPatientId(Number(id))}
+              generalRecord={generalRecord}
+              onSaveRecord={handleSaveGeneralRecord}
+              saving={savingGeneral}
+              doctorName={user?.full_name || 'Medicina General · Higea'}
             />
           )}
 
