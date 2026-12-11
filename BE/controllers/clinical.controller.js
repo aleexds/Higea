@@ -115,15 +115,15 @@ function belongsToDoctorArea(appt, user) {
   if (!user || user.roles?.includes('admin')) return true;
   if (isDentalDoctor(user)) {
     if (appt.medical_area) {
-      return isDentalAreaLabel(appt.medical_area) && !isOtherMedicalBranchText(`${appt.reason || ''} ${appt.preparation_notes || ''}`);
+      return isDentalAreaLabel(appt.medical_area);
     }
-    return !isOtherMedicalBranchText(`${appt.reason || ''} ${appt.preparation_notes || ''}`);
+    return Number(appt.doctor_id) === Number(user.id) && !isOtherMedicalBranchText(appt.reason || '');
   }
   if (isImagingDoctor(user)) {
     if (appt.medical_area) {
-      return isImagingAreaLabel(appt.medical_area) && !isDentalSpecificText(`${appt.reason || ''} ${appt.preparation_notes || ''}`);
+      return isImagingAreaLabel(appt.medical_area);
     }
-    return Number(appt.doctor_id) === Number(user.id) && !isDentalSpecificText(`${appt.reason || ''} ${appt.preparation_notes || ''}`);
+    return Number(appt.doctor_id) === Number(user.id) && !isDentalSpecificText(appt.reason || '');
   }
   if (isPhysioDoctor(user)) {
     if (appt.medical_area) {

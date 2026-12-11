@@ -190,6 +190,20 @@ export default function DoctorPatientsPanel({
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editingAreaPatient, setEditingAreaPatient] = useState(null);
   const [expanded3DStudyId, setExpanded3DStudyId] = useState(null);
+  const [patientAlerts, setPatientAlerts] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    clinicalApi
+      .getPatientAlerts()
+      .then((res) => {
+        if (active) setPatientAlerts(Array.isArray(res?.data) ? res.data : []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [patients]);
 
   // Formularios inline
   const [profileForm, setProfileForm] = useState({
@@ -620,6 +634,65 @@ export default function DoctorPatientsPanel({
             </span>
           )}
         </div>
+
+        {/* Alertas de Check-in Diario enviadas desde el Portal del Paciente */}
+        {patientAlerts.filter((a) => a.alert_level !== 'none').length > 0 && (
+          <div
+            style={{
+              marginBottom: '0.8rem',
+              padding: '0.65rem 0.75rem',
+              borderRadius: '14px',
+              backgroundColor: '#FEF2F2',
+              border: '1px solid rgba(239, 68, 68, 0.26)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.45rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.7rem', fontWeight: 800, color: '#B91C1C', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <AlertTriangle size={13} /> Alertas del Portal Paciente ({patientAlerts.filter((a) => a.alert_level !== 'none').length})
+            </div>
+            {patientAlerts
+              .filter((a) => a.alert_level !== 'none')
+              .slice(0, 3)
+              .map((al) => (
+                <button
+                  key={al.id}
+                  type="button"
+                  onClick={() => al.patient_id && setSelectedId(al.patient_id)}
+                  style={{
+                    textAlign: 'left',
+                    border: '1px solid rgba(239, 68, 68, 0.18)',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '10px',
+                    padding: '0.45rem 0.58rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.3rem' }}>
+                    <strong style={{ fontSize: '0.75rem', color: '#0F172A' }}>
+                      {al.patient?.user?.full_name || 'Paciente'}
+                    </strong>
+                    <span
+                      style={{
+                        fontSize: '0.62rem',
+                        fontWeight: 800,
+                        padding: '0.1rem 0.42rem',
+                        borderRadius: '999px',
+                        backgroundColor: al.alert_level === 'urgent' ? '#FEE2E2' : '#FEF3C7',
+                        color: al.alert_level === 'urgent' ? '#B91C1C' : '#B45309',
+                      }}
+                    >
+                      {al.alert_level === 'urgent' ? 'Urgente' : 'Seguimiento'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: '#475569', marginTop: '0.12rem', lineHeight: 1.35 }}>
+                    {al.alert_summary || `Adherencia ${al.adherence_pct}% · EVA ${al.pain_level}/10`}
+                  </div>
+                </button>
+              ))}
+          </div>
+        )}
 
         <div style={{ position: 'relative', marginBottom: '0.85rem' }}>
           <Search size={15} color="#0D9488" style={{ position: 'absolute', left: '0.8rem', top: '50%', transform: 'translateY(-50%)' }} />

@@ -14,6 +14,9 @@ router.get('/reports', patientController.getApprovedReports);
 router.get('/medications', patientController.getMyMedications);
 router.get('/doctors', patientController.getAvailableDoctors);
 router.get('/appointments', patientController.getMyAppointments);
+router.get('/emergency-card', patientController.getEmergencyCard);
+router.get('/checkins', patientController.getMyCheckins);
+router.post('/checkins', patientController.upsertTodayCheckin);
 
 router.post(
   '/appointments',

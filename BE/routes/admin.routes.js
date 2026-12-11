@@ -61,6 +61,32 @@ router.patch(
   }),
   adminController.updateUserStatus
 );
+router.patch(
+  '/users/:id',
+  validateIdParam('id'),
+  validateBody({
+    full_name: { required: false, type: 'string', minLength: 3, maxLength: 150 },
+    email: { required: false, type: 'string', email: true, maxLength: 150 },
+    cedula: { required: false, type: 'string', maxLength: 30 },
+    phone: { required: false, type: 'string', maxLength: 30 },
+    specialty: { required: false, type: 'string', maxLength: 120 },
+    license_number: { required: false, type: 'string', maxLength: 60 },
+    status: { required: false, type: 'string', enum: ['active', 'inactive'] },
+  }),
+  adminController.updateUserProfile
+);
+router.get('/appointments', adminController.listAllAppointments);
+router.patch(
+  '/appointments/:id/status',
+  validateIdParam('id'),
+  validateBody({
+    status: { required: false, type: 'string', enum: ['scheduled', 'confirmed', 'completed', 'cancelled'] },
+    attendance_status: { required: false, type: 'string', enum: ['pending', 'present', 'absent'] },
+  }),
+  adminController.updateAppointmentStatusAdmin
+);
+router.get('/ai-runs', adminController.listAiRuns);
+router.get('/system-health', adminController.getSystemHealth);
 router.post(
   '/doctor-patients',
   validateBody({

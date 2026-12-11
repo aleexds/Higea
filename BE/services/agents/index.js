@@ -3,7 +3,8 @@
 const { runRadiologyPreAnalysis } = require('./radiologyPreAnalysis.agent');
 const { runMedicationInteraction } = require('./medicationInteraction.agent');
 const { runLabExamExplainer } = require('./labExamExplainer.agent');
-const { runPatientAssistant } = require('./patientAssistant.agent');
+const { runPatientAssistant, runPatientHydrationGoal } = require('./patientAssistant.agent');
+const { runPatientCameraScanner } = require('./patientCameraScanner.agent');
 const { runClinicalRag } = require('./clinicalRag.agent');
 const { runTriageAutomation } = require('./triageAutomation.agent');
 const { runMetricsAnalyst } = require('./metricsAnalyst.agent');
@@ -34,6 +35,8 @@ module.exports = {
   runMedicationInteraction,
   runLabExamExplainer,
   runPatientAssistant,
+  runPatientHydrationGoal,
+  runPatientCameraScanner,
   runClinicalRag,
   runTriageAutomation,
   runMetricsAnalyst,

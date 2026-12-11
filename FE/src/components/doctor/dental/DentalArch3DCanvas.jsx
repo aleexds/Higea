@@ -807,6 +807,7 @@ export default function DentalArch3DCanvas({
   openBite = false,
   renderMode = 'realistic',
   scanning = false,
+  height = 440,
 }) {
   const mountRef = useRef(null);
   const labelRef = useRef(null);
@@ -1396,7 +1397,7 @@ export default function DentalArch3DCanvas({
   const selectedTooth = (teeth || []).find((t) => t.fdi === selectedFdi);
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '440px', cursor: 'grab' }}>
+    <div style={{ position: 'relative', width: '100%', height: `${height}px`, cursor: 'grab' }}>
       <div
         ref={mountRef}
         style={{ width: '100%', height: '100%' }}

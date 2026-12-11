@@ -1,52 +1,118 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  UserPlus,
-  Building2,
-  Search,
-  CheckCircle2,
   AlertCircle,
-  AlertTriangle,
-  Users,
-  Stethoscope,
+  Box,
+  Calendar,
+  CheckCircle2,
+  Cpu,
+  LayoutDashboard,
   ShieldCheck,
-  Plus,
+  TrendingUp,
+  Users,
+  UserCog,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import DashboardShell from '../components/DashboardShell';
 import AddRegisteredPatientModal from '../components/doctor/AddRegisteredPatientModal';
+import DoctorPatientsPanel from '../components/doctor/DoctorPatientsPanel';
+import AdminCommandCenter from '../components/admin/AdminCommandCenter';
+import AdminClinicDigitalTwin3D from '../components/admin/AdminClinicDigitalTwin3D';
+import AdminUsersDirectoryPanel from '../components/admin/AdminUsersDirectoryPanel';
+import AdminAppointmentsPanel from '../components/admin/AdminAppointmentsPanel';
+import AdminGovernanceAiPanel from '../components/admin/AdminGovernanceAiPanel';
+import AdminFinanceHealthPanel from '../components/admin/AdminFinanceHealthPanel';
 import { clinicalApi } from '../services/clinicalApi';
+import { adminApi } from '../services/adminApi';
 
-const STATUS_BADGE = {
-  stable: { label: 'Estable', bg: 'rgba(13, 148, 136, 0.12)', color: '#0F766E' },
-  observation: { label: 'En observación', bg: 'rgba(245, 158, 11, 0.16)', color: '#B45309' },
-  critical: { label: 'Prioritario', bg: 'rgba(239, 68, 68, 0.14)', color: '#B91C1C' },
+const TAB_HEADERS = {
+  command: {
+    title: 'Centro de Mando · Gerencia General',
+    subtitle: 'Supervisión ejecutiva en tiempo real de pacientes, especialistas, citas, alertas clínicas e inteligencia artificial.',
+  },
+  digital_twin: {
+    title: 'Administración 3D',
+    subtitle: 'Visualización arquitectónica interactiva en tiempo real: ocupación por consultorio, alertas clínicas, mapa de calor y flujo de datos hacia el Núcleo IA.',
+  },
+  patients: {
+    title: 'Expedientes y Cartera Global de Pacientes',
+    subtitle: 'Acceso total a todos los clientes de la clínica, admisión, asignación de áreas, recetas y resúmenes clínicos IA.',
+  },
+  users: {
+    title: 'Administración Total de Perfiles, Doctores y Roles',
+    subtitle: 'Crea, edita, activa o desactiva cuentas de médicos, pacientes, administradores y auditores, y vincula especialistas.',
+  },
+  appointments: {
+    title: 'Agenda Global de la Clínica',
+    subtitle: 'Control operativo de todas las citas presenciales y teleconsultas en todas las especialidades médicas.',
+  },
+  ai_governance: {
+    title: 'IA Ejecutiva, Auditoría, Sedes y API Keys',
+    subtitle: 'Analista gerencial IA, auditoría de cumplimiento Ley 8968, telemetría de agentes y administración de integraciones.',
+  },
+  finance_health: {
+    title: 'Finanzas USD/CRC, Informes PDF y Salud SLA',
+    subtitle: 'Simulador financiero conectado a Hacienda CR, exportación ejecutiva PDF/CSV y monitor en vivo de todos los servicios de Higea.',
+  },
 };
 
 export default function AdminClinicPage() {
-  const [activeTab, setActiveTab] = useState('reception');
+  const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState('command');
+  const [dashboard, setDashboard] = useState(null);
   const [patients, setPatients] = useState([]);
-  const [doctors, setDoctors] = useState([]);
-  const [search, setSearch] = useState('');
-  const [areaFilter, setAreaFilter] = useState('all');
+  const [users, setUsers] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+  const [patientAlerts, setPatientAlerts] = useState([]);
+  const [tenants, setTenants] = useState([]);
+  const [apiKeys, setApiKeys] = useState([]);
+  const [aiRuns, setAiRuns] = useState([]);
+  const [systemHealth, setSystemHealth] = useState(null);
+  const [refreshingHealth, setRefreshingHealth] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [feedback, setFeedback] = useState(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingPatient, setEditingPatient] = useState(null);
+  const [feedback, setFeedback] = useState('');
+  const [admitModalOpen, setAdmitModalOpen] = useState(false);
 
   const loadAll = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setErrorMsg('');
     try {
-      const [patRes, docRes] = await Promise.all([
-        clinicalApi.getPatients(),
-        clinicalApi.getClinicDoctors(),
+      const [
+        dashRes,
+        patRes,
+        usersRes,
+        apptRes,
+        alertsRes,
+        tenantsRes,
+        keysRes,
+        runsRes,
+        healthRes,
+      ] = await Promise.all([
+        adminApi.getDashboard().catch(() => null),
+        clinicalApi.getPatients().catch(() => null),
+        adminApi.getUsers().catch(() => null),
+        adminApi.getAppointments().catch(() => null),
+        clinicalApi.getPatientAlerts().catch(() => null),
+        adminApi.getTenants().catch(() => null),
+        adminApi.getApiKeys().catch(() => null),
+        adminApi.getAiRuns(40).catch(() => null),
+        adminApi.getSystemHealth().catch(() => null),
       ]);
+
+      setDashboard(dashRes?.data || null);
       setPatients(Array.isArray(patRes?.data) ? patRes.data : []);
-      setDoctors(Array.isArray(docRes?.data) ? docRes.data : []);
+      setUsers(Array.isArray(usersRes?.data) ? usersRes.data : []);
+      setAppointments(Array.isArray(apptRes?.data) ? apptRes.data : []);
+      setPatientAlerts(Array.isArray(alertsRes?.data) ? alertsRes.data : []);
+      setTenants(Array.isArray(tenantsRes?.data) ? tenantsRes.data : []);
+      setApiKeys(Array.isArray(keysRes?.data) ? keysRes.data : []);
+      setAiRuns(Array.isArray(runsRes?.data) ? runsRes.data : []);
+      setSystemHealth(healthRes?.data || null);
     } catch (err) {
-      setErrorMsg(err?.message || 'No se pudieron cargar los datos de recepción clínica.');
+      setErrorMsg(err?.message || 'No se pudieron cargar los datos de gerencia.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -57,43 +123,38 @@ export default function AdminClinicPage() {
     loadAll(false);
   }, [loadAll]);
 
-  const allAreas = useMemo(() => {
-    const set = new Set();
-    patients.forEach((p) => {
-      (p.assigned_areas || []).forEach((a) => set.add(a));
-    });
-    return Array.from(set).sort();
-  }, [patients]);
+  const showToast = (msg) => {
+    setFeedback(msg);
+    setTimeout(() => setFeedback(''), 5500);
+  };
 
-  const filteredPatients = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return patients.filter((p) => {
-      const areas = Array.isArray(p.assigned_areas) ? p.assigned_areas : [];
-      if (areaFilter === 'none' && areas.length > 0) return false;
-      if (areaFilter !== 'all' && areaFilter !== 'none' && !areas.includes(areaFilter)) return false;
-      if (!q) return true;
-      const name = (p.user?.full_name || '').toLowerCase();
-      const cedula = (p.user?.cedula || '').toLowerCase();
-      const mrn = (p.medical_record_number || '').toLowerCase();
-      return name.includes(q) || cedula.includes(q) || mrn.includes(q);
-    });
-  }, [patients, search, areaFilter]);
+  const upcomingCount = appointments.filter(
+    (a) => a.status === 'scheduled' || a.status === 'confirmed'
+  ).length;
+
+  const refreshHealthOnly = async () => {
+    setRefreshingHealth(true);
+    try {
+      const res = await adminApi.getSystemHealth();
+      setSystemHealth(res?.data || null);
+    } catch {
+      // ignore
+    } finally {
+      setRefreshingHealth(false);
+    }
+  };
 
   const navItems = [
-    { id: 'reception', label: 'Recepción y Áreas', icon: UserPlus, badge: patients.length, section: 'Gestión de Clínica' },
-    { id: 'specialists', label: 'Especialistas', icon: Stethoscope, badge: doctors.length, section: 'Gestión de Clínica' },
+    { id: 'command', label: 'Centro de Mando', icon: LayoutDashboard, section: 'Dirección General' },
+    { id: 'digital_twin', label: 'Gemelo Digital 3D', icon: Box, section: 'Dirección General' },
+    { id: 'finance_health', label: 'Finanzas y Salud SLA', icon: TrendingUp, section: 'Dirección General' },
+    { id: 'patients', label: 'Pacientes y Expedientes', icon: Users, badge: patients.length, section: 'Operación Clínica' },
+    { id: 'users', label: 'Doctores y Perfiles', icon: UserCog, badge: users.length, section: 'Operación Clínica' },
+    { id: 'appointments', label: 'Agenda Global', icon: Calendar, badge: upcomingCount || null, section: 'Operación Clínica' },
+    { id: 'ai_governance', label: 'IA, Auditoría y Sedes', icon: Cpu, section: 'Gobernanza y Control' },
   ];
 
-  const header =
-    activeTab === 'specialists'
-      ? {
-          title: 'Directorio de Especialistas de la Clínica',
-          subtitle: 'Médicos y odontólogos activos disponibles para asignación de pacientes por área clínica.',
-        }
-      : {
-          title: 'Recepción y Admisión de Clínica',
-          subtitle: 'Admite usuarios registrados, completa sus datos clínicos y asígnalos a áreas (Ortodoncia, Radiología, etc.) sin mezclar recepción con el consultorio.',
-        };
+  const header = TAB_HEADERS[activeTab] || TAB_HEADERS.command;
 
   return (
     <DashboardShell
@@ -150,196 +211,81 @@ export default function AdminClinicPage() {
       )}
 
       {loading ? (
-        <div className="higea-card" style={{ padding: '2.8rem', textAlign: 'center', color: '#64748B' }}>
-          Cargando recepción y padrón clínico...
+        <div className="higea-card" style={{ padding: '2.8rem', textAlign: 'center', color: '#64748B', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.55rem' }}>
+          <ShieldCheck size={28} color="#0D9488" />
+          <span>Cargando panel ejecutivo de Clínica Higea...</span>
         </div>
-      ) : activeTab === 'reception' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
-          {/* Métricas rápidas de recepción */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.9rem' }}>
-            <div className="higea-card" style={{ padding: '1.1rem' }}>
-              <div style={{ fontSize: '0.73rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase' }}>Pacientes en Clínica</div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.75rem', color: '#0F172A', marginTop: '0.15rem' }}>{patients.length}</div>
-            </div>
-            <div className="higea-card" style={{ padding: '1.1rem' }}>
-              <div style={{ fontSize: '0.73rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase' }}>Áreas Activas</div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.75rem', color: '#0D9488', marginTop: '0.15rem' }}>{allAreas.length}</div>
-            </div>
-            <div className="higea-card" style={{ padding: '1.1rem' }}>
-              <div style={{ fontSize: '0.73rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase' }}>Especialistas Activos</div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.75rem', color: '#0F172A', marginTop: '0.15rem' }}>{doctors.length}</div>
-            </div>
-            <div className="higea-card" style={{ padding: '1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingPatient(null);
-                  setModalOpen(true);
-                }}
-                className="btn-primary"
-                style={{ width: '100%', justifyContent: 'center', padding: '0.72rem 1rem', fontSize: '0.84rem' }}
-              >
-                <UserPlus size={16} /> Admitir Paciente Registrado
-              </button>
-            </div>
-          </div>
-
-          {/* Barra de búsqueda y filtro por área */}
-          <div className="higea-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ position: 'relative', flex: '1 1 280px', maxWidth: '420px' }}>
-                <Search size={16} color="#94A3B8" style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)' }} />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Buscar por nombre, cédula o expediente..."
-                  className="higea-input"
-                  style={{ paddingLeft: '2.4rem', fontSize: '0.85rem' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
-                <select
-                  className="higea-input"
-                  style={{ width: 'auto', minWidth: '210px', padding: '0.52rem 0.85rem', fontSize: '0.83rem' }}
-                  value={areaFilter}
-                  onChange={(e) => setAreaFilter(e.target.value)}
-                >
-                  <option value="all">Todas las áreas ({patients.length})</option>
-                  <option value="none">Sin área asignada</option>
-                  {allAreas.map((a) => (
-                    <option key={a} value={a}>{a}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Tabla de pacientes y sus áreas */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-              {filteredPatients.length === 0 ? (
-                <div style={{ padding: '2rem', textAlign: 'center', color: '#64748B', fontSize: '0.88rem' }}>
-                  No hay pacientes que coincidan con el filtro actual.
-                </div>
-              ) : (
-                filteredPatients.map((p) => {
-                  const badge = STATUS_BADGE[p.clinical_status] || STATUS_BADGE.stable;
-                  const areas = Array.isArray(p.assigned_areas) ? p.assigned_areas : [];
-                  return (
-                    <div
-                      key={p.id}
-                      style={{
-                        padding: '1rem 1.1rem',
-                        borderRadius: '15px',
-                        backgroundColor: '#F8FAFC',
-                        border: '1px solid rgba(15, 23, 42, 0.08)',
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '0.85rem',
-                      }}
-                    >
-                      <div style={{ minWidth: '240px', flex: '1 1 300px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                          <strong style={{ fontSize: '0.94rem', color: '#0F172A' }}>{p.user?.full_name || 'Paciente'}</strong>
-                          <span style={{ fontSize: '0.7rem', fontWeight: 600, padding: '0.16rem 0.55rem', borderRadius: '999px', backgroundColor: badge.bg, color: badge.color }}>
-                            {badge.label}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: '0.77rem', color: '#475569', marginTop: '0.2rem' }}>
-                          {p.medical_record_number} · Céd. {p.user?.cedula || '—'} · Sangre: <strong>{p.blood_type || '—'}</strong>
-                          {p.user?.phone ? ` · Tel. ${p.user.phone}` : ''}
-                        </div>
-                        {p.allergies && (
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.73rem', color: '#DC2626', marginTop: '0.28rem', fontWeight: 600 }}>
-                            <AlertTriangle size={12} /> Alergia: {p.allergies}
-                          </div>
-                        )}
-                      </div>
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.4rem', flex: '1 1 240px' }}>
-                        {areas.length > 0 ? (
-                          areas.map((area) => (
-                            <span
-                              key={area}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.25rem',
-                                fontSize: '0.73rem',
-                                fontWeight: 600,
-                                padding: '0.22rem 0.62rem',
-                                borderRadius: '999px',
-                                backgroundColor: 'rgba(13, 148, 136, 0.12)',
-                                border: '1px solid rgba(13, 148, 136, 0.26)',
-                                color: '#0F766E',
-                              }}
-                            >
-                              <Building2 size={11} /> {area}
-                            </span>
-                          ))
-                        ) : (
-                          <span style={{ fontSize: '0.74rem', color: '#94A3B8', fontStyle: 'italic' }}>Sin área asignada</span>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingPatient(p);
-                          setModalOpen(true);
-                        }}
-                        className="btn-ghost-light"
-                        style={{ padding: '0.46rem 0.85rem', fontSize: '0.77rem', whiteSpace: 'nowrap' }}
-                      >
-                        <Plus size={13} /> Asignar área / editar datos
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </div>
+      ) : activeTab === 'command' ? (
+        <AdminCommandCenter
+          user={user}
+          dashboard={dashboard}
+          patients={patients}
+          users={users}
+          appointments={appointments}
+          patientAlerts={patientAlerts}
+          systemHealth={systemHealth}
+          onSelectTab={setActiveTab}
+          onOpenAdmitPatient={() => setAdmitModalOpen(true)}
+        />
+      ) : activeTab === 'digital_twin' ? (
+        <AdminClinicDigitalTwin3D
+          dashboard={dashboard}
+          patients={patients}
+          users={users}
+          appointments={appointments}
+          patientAlerts={patientAlerts}
+          onSelectTab={setActiveTab}
+        />
+      ) : activeTab === 'finance_health' ? (
+        <AdminFinanceHealthPanel
+          user={user}
+          dashboard={dashboard}
+          patients={patients}
+          appointments={appointments}
+          aiRuns={aiRuns}
+          systemHealth={systemHealth}
+          onRefreshHealth={refreshHealthOnly}
+          refreshingHealth={refreshingHealth}
+        />
+      ) : activeTab === 'patients' ? (
+        <DoctorPatientsPanel
+          patients={patients}
+          doctorSpecialty="Gerencia General"
+          allowReceptionActions
+          onDataChanged={() => loadAll(true)}
+        />
+      ) : activeTab === 'users' ? (
+        <AdminUsersDirectoryPanel
+          users={users}
+          patients={patients}
+          onDataChanged={() => loadAll(true)}
+          onFeedback={showToast}
+        />
+      ) : activeTab === 'appointments' ? (
+        <AdminAppointmentsPanel
+          appointments={appointments}
+          onDataChanged={() => loadAll(true)}
+          onFeedback={showToast}
+        />
       ) : (
-        <div className="higea-card" style={{ padding: '1.35rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#0F172A' }}>
-            <Users size={18} color="#0D9488" />
-            <strong style={{ fontSize: '1rem' }}>Especialistas activos ({doctors.length})</strong>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.85rem' }}>
-            {doctors.map((doc) => (
-              <div key={doc.id} style={{ padding: '1rem', borderRadius: '15px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.08)' }}>
-                <div style={{ fontWeight: 600, fontSize: '0.93rem', color: '#0F172A' }}>{doc.full_name}</div>
-                <div style={{ fontSize: '0.78rem', color: '#0D9488', fontWeight: 600, marginTop: '0.18rem' }}>
-                  {doc.specialty || 'Medicina General'}
-                </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.3rem' }}>{doc.email}</div>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.71rem', color: '#0F766E', marginTop: '0.45rem' }}>
-                  <ShieldCheck size={12} /> Disponible para derivación automática desde Recepción
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <AdminGovernanceAiPanel
+          tenants={tenants}
+          apiKeys={apiKeys}
+          aiRuns={aiRuns}
+          onDataChanged={() => loadAll(true)}
+          onFeedback={showToast}
+        />
       )}
 
       <AddRegisteredPatientModal
-        open={modalOpen}
-        onClose={() => {
-          setModalOpen(false);
-          setEditingPatient(null);
-        }}
-        doctors={doctors}
-        doctorSpecialty="Ortodoncia"
-        preselectedPatient={editingPatient}
-        onAssigned={async (data, msg) => {
-          setFeedback(
-            msg ||
-              `Paciente actualizado en Recepción. Áreas activas: ${(data?.assigned_areas || []).join(', ')}.`
-          );
-          await loadAll(true);
+        open={admitModalOpen}
+        defaultArea="Medicina General"
+        editingPatient={null}
+        onClose={() => setAdmitModalOpen(false)}
+        onAssigned={(msg) => {
+          setAdmitModalOpen(false);
+          showToast(msg || 'Paciente admitido y asignado correctamente.');
+          loadAll(true);
         }}
       />
     </DashboardShell>

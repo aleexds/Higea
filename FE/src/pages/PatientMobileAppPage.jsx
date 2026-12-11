@@ -5,15 +5,19 @@ import {
   Calendar,
   HeartPulse,
   FileText,
-  User,
   Sparkles,
-  LogOut,
+  User,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { patientApi } from '../services/patientApi';
 import MobileOnlyLockScreen from '../components/patient/MobileOnlyLockScreen';
 import PatientSplashIntro from '../components/patient/PatientSplashIntro';
 import PatientMobileHome from '../components/patient/PatientMobileHome';
+import PatientMobileAppointments from '../components/patient/PatientMobileAppointments';
+import PatientMobileCarePlan from '../components/patient/PatientMobileCarePlan';
+import PatientMobileRecords from '../components/patient/PatientMobileRecords';
+import PatientMobileAssistant from '../components/patient/PatientMobileAssistant';
+import PatientMobileProfile from '../components/patient/PatientMobileProfile';
 import '../styles/patient-mobile.css';
 
 const MOBILE_MAX_WIDTH = 540;
@@ -23,6 +27,7 @@ const TABS = [
   { id: 'appointments', label: 'Citas', icon: Calendar },
   { id: 'care', label: 'Mi Plan de Salud', icon: HeartPulse },
   { id: 'records', label: 'Expediente y Reportes', icon: FileText },
+  { id: 'assistant', label: 'Teles', icon: Sparkles },
   { id: 'profile', label: 'Mi Perfil', icon: User },
 ];
 
@@ -137,7 +142,6 @@ export default function PatientMobileAppPage() {
   const upcomingCount = (overview?.appointments || []).filter(
     (a) => a.status === 'scheduled' || a.status === 'confirmed'
   ).length;
-  const activeTabMeta = TABS.find((t) => t.id === activeTab) || TABS[0];
 
   return (
     <div className="pm-app-root">
@@ -161,69 +165,34 @@ export default function PatientMobileAppPage() {
               onNavigateTab={switchTab}
               onLogout={handleLogout}
             />
+          ) : activeTab === 'appointments' ? (
+            <PatientMobileAppointments
+              appointments={overview?.appointments || []}
+              loading={loading}
+              onRefresh={loadOverview}
+            />
+          ) : activeTab === 'care' ? (
+            <PatientMobileCarePlan
+              overview={overview}
+              loading={loading}
+              onRefresh={loadOverview}
+            />
+          ) : activeTab === 'records' ? (
+            <PatientMobileRecords
+              overview={overview}
+              loading={loading}
+              onRefresh={loadOverview}
+            />
+          ) : activeTab === 'assistant' ? (
+            <PatientMobileAssistant user={user} />
           ) : (
-            <div style={{ padding: '2rem 1.25rem', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: '1rem', marginTop: '2.5rem' }}>
-              <div
-                style={{
-                  width: '66px',
-                  height: '66px',
-                  borderRadius: '22px',
-                  background: 'linear-gradient(135deg, #0D9488 0%, #14B8A6 100%)',
-                  color: '#FFFFFF',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: '0 16px 34px -12px rgba(13, 148, 136, 0.55)',
-                }}
-              >
-                <activeTabMeta.icon size={30} />
-              </div>
-              <div>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.3rem',
-                    fontSize: '0.68rem',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.08em',
-                    color: '#0F766E',
-                    backgroundColor: 'rgba(13, 148, 136, 0.1)',
-                    padding: '0.2rem 0.62rem',
-                    borderRadius: '999px',
-                  }}
-                >
-                  <Sparkles size={11} /> Siguiente fase
-                </span>
-                <h2 style={{ margin: '0.55rem 0 0.25rem', fontFamily: 'var(--font-display)', fontSize: '1.25rem', color: '#0F172A' }}>
-                  {activeTabMeta.label}
-                </h2>
-                <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748B', maxWidth: '280px', lineHeight: 1.5 }}>
-                  Esta sección móvil está lista para desarrollarse a continuación. Desliza hacia la derecha o toca el ícono de inicio para volver.
-                </p>
-              </div>
-              <div style={{ display: 'flex', gap: '0.6rem', marginTop: '0.35rem' }}>
-                <button
-                  type="button"
-                  onClick={() => switchTab('home')}
-                  className="btn-primary"
-                  style={{ padding: '0.54rem 1.05rem', fontSize: '0.8rem', borderRadius: '13px' }}
-                >
-                  Volver al inicio
-                </button>
-                {activeTab === 'profile' && (
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="btn-ghost-light"
-                    style={{ padding: '0.54rem 0.95rem', fontSize: '0.8rem', borderRadius: '13px' }}
-                  >
-                    <LogOut size={14} /> Salir
-                  </button>
-                )}
-              </div>
-            </div>
+            <PatientMobileProfile
+              user={user}
+              overview={overview}
+              loading={loading}
+              onRefresh={loadOverview}
+              onLogout={handleLogout}
+            />
           )}
         </div>
       </main>

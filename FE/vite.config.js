@@ -5,6 +5,10 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react()],
   server: {
+    fs: {
+      strict: true,
+      deny: ['.env', '.env.*', '*.pem', '*.key', '**/.git/**', '**/BE/**'],
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:3001',

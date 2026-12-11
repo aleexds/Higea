@@ -6,17 +6,41 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const apiRoutes = require('./routes');
-const { sanitizeRequest, createRateLimiter } = require('./middlewares/security.middleware');
+const {
+  sanitizeRequest,
+  createRateLimiter,
+  blockSensitivePaths,
+  noStoreClinicalHeaders,
+} = require('./middlewares/security.middleware');
 const { notFoundHandler, errorHandler } = require('./middlewares/error.middleware');
 
 const app = express();
 
 app.disable('x-powered-by');
-app.use(helmet());
+app.use(blockSensitivePaths);
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'same-site' },
+  })
+);
+
+const allowedOrigins = String(process.env.CORS_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    origin(origin, callback) {
+      // Permitir peticiones sin Origin (healthchecks, curl local) y orígenes explícitamente autorizados
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error('Origen no autorizado por política CORS de Higea.'));
+    },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key'],
   })
 );
 app.use(express.json({ limit: '12mb' }));
@@ -29,7 +53,7 @@ const apiRateLimiter = createRateLimiter({
   message: 'Límite de solicitudes de la API excedido. Intente nuevamente en unos minutos.',
 });
 
-app.use('/api', apiRateLimiter, apiRoutes);
+app.use('/api', noStoreClinicalHeaders, apiRateLimiter, apiRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

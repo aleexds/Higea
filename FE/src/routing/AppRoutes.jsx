@@ -5,19 +5,38 @@ import AuthSliderPage from '../pages/AuthSliderPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage';
 import DoctorDashboardPage from '../pages/DoctorDashboardPage';
 import PatientMobileAppPage from '../pages/PatientMobileAppPage';
+import PublicEmergencyCardPage from '../pages/PublicEmergencyCardPage';
 import AdminClinicPage from '../pages/AdminClinicPage';
-import RoleWorkspacePage from '../pages/RoleWorkspacePage';
-import ProtectedRoute from '../components/ProtectedRoute';
+import AccessDeniedPage from '../pages/AccessDeniedPage';
+import ProtectedRoute, { PublicOnlyRoute } from '../components/ProtectedRoute';
 
 export default function AppRoutes() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Rutas públicas controladas */}
         <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={<AuthSliderPage />} />
-        <Route path="/register" element={<AuthSliderPage />} />
+        <Route
+          path="/login"
+          element={
+            <PublicOnlyRoute>
+              <AuthSliderPage />
+            </PublicOnlyRoute>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <PublicOnlyRoute>
+              <AuthSliderPage />
+            </PublicOnlyRoute>
+          }
+        />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/emergency/:token" element={<PublicEmergencyCardPage />} />
+        <Route path="/403" element={<AccessDeniedPage />} />
 
+        {/* Rutas privadas estrictas por rol */}
         <Route
           path="/doctor/*"
           element={
@@ -45,9 +64,7 @@ export default function AppRoutes() {
         <Route
           path="/auditor/*"
           element={
-            <ProtectedRoute allowedRoles={['auditor']}>
-              <RoleWorkspacePage role="auditor" />
-            </ProtectedRoute>
+            <AccessDeniedPage reason="El módulo de auditoría externa está deshabilitado en este entorno." />
           }
         />
 
