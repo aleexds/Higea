@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -12,6 +12,7 @@ import {
   ChevronDown,
   UserCheck,
   Plus,
+  RefreshCw,
   ScanLine,
   KeyRound,
   UserPlus,
@@ -20,6 +21,7 @@ import HigeaLogo from '../components/HigeaLogo';
 import HigeaAuthScene3D from '../components/HigeaAuthScene3D';
 import LegalDocumentModal from '../components/LegalDocumentModal';
 import { useAuth, getHomeRouteForRoles } from '../context/AuthContext';
+import { authApi } from '../services/api';
 
 const CEDULA_REGEX = /^(\d-\d{4}-\d{4}|\d{9}|\d{11,12}|3-\d{3}-\d{6})$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -57,7 +59,7 @@ function isValidCedulaInput(raw) {
  * Conserva 100% de campos BD, reglas de cédula CR/DIMEX, contraseñas y consentimientos Ley N.º 8968.
  */
 export default function AuthSliderPage() {
-  const { isAuthenticated, homeRoute, login, register } = useAuth();
+  const { isAuthenticated, homeRoute, login, completeTwoFactorLogin, register } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -93,6 +95,32 @@ export default function AuthSliderPage() {
   const [regError, setRegError] = useState('');
   const [regFieldErrors, setRegFieldErrors] = useState({});
   const [legalModalType, setLegalModalType] = useState(null);
+  const [captcha, setCaptcha] = useState({ token: '', svg: '' });
+  const [captchaAnswer, setCaptchaAnswer] = useState('');
+  const [captchaLoading, setCaptchaLoading] = useState(false);
+  const [pending2fa, setPending2fa] = useState(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpLoading, setTotpLoading] = useState(false);
+
+  const loadCaptcha = useCallback(async () => {
+    setCaptchaLoading(true);
+    try {
+      const res = await authApi.getCaptcha();
+      setCaptcha({
+        token: res?.data?.captcha_token || '',
+        svg: res?.data?.image_svg || '',
+      });
+      setCaptchaAnswer('');
+    } catch {
+      // ignore
+    } finally {
+      setCaptchaLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCaptcha();
+  }, [isRegister, loadCaptcha]);
 
   const passwordRules = useMemo(() => evaluatePasswordRules(regForm.password), [regForm.password]);
   const passedRulesCount = useMemo(() => passwordRules.filter((r) => r.ok).length, [passwordRules]);
@@ -135,16 +163,52 @@ export default function AuthSliderPage() {
       setLoginError('Ingresa tu cédula o correo y tu contraseña para continuar.');
       return;
     }
+    if (!captchaAnswer.trim()) {
+      setLoginError('Completa el código anti-bot (CAPTCHA) para continuar.');
+      return;
+    }
 
     setLoginLoading(true);
     trigger3DPulse();
     try {
-      const loggedUser = await login({ identifier: trimmed, password: loginPassword });
-      navigate(getHomeRouteForRoles(loggedUser.roles), { replace: true });
+      const result = await login({
+        identifier: trimmed,
+        password: loginPassword,
+        captcha_token: captcha.token,
+        captcha_answer: captchaAnswer.trim(),
+      });
+      if (result?.requires_2fa && result?.pending_2fa_token) {
+        setPending2fa({ token: result.pending_2fa_token, user: result.user });
+        setTotpCode('');
+        return;
+      }
+      navigate(getHomeRouteForRoles(result.roles), { replace: true });
     } catch (err) {
       setLoginError(err?.message || 'No pudimos iniciar sesión. Verifica tus datos.');
+      loadCaptcha();
     } finally {
       setLoginLoading(false);
+    }
+  };
+
+  const handleVerify2faSubmit = async (e) => {
+    e.preventDefault();
+    if (!pending2fa?.token || totpCode.trim().length < 6) {
+      setLoginError('Ingresa el código de 6 dígitos de Google Authenticator.');
+      return;
+    }
+    setLoginError('');
+    setTotpLoading(true);
+    try {
+      const loggedUser = await completeTwoFactorLogin({
+        pending_2fa_token: pending2fa.token,
+        code: totpCode.trim(),
+      });
+      navigate(getHomeRouteForRoles(loggedUser.roles), { replace: true });
+    } catch (err) {
+      setLoginError(err?.message || 'Código de Google Authenticator incorrecto.');
+    } finally {
+      setTotpLoading(false);
     }
   };
 
@@ -207,12 +271,20 @@ export default function AuthSliderPage() {
     setRegLoading(true);
     trigger3DPulse();
     try {
+      if (!captchaAnswer.trim()) {
+        setRegError('Completa la verificación anti-bot (CAPTCHA) para crear tu cuenta.');
+        setRegLoading(false);
+        return;
+      }
+
       const payload = {
         full_name: regForm.full_name.trim(),
         cedula: regForm.cedula.trim(),
         password: regForm.password,
         accept_privacy: regForm.accept_privacy,
         accept_terms: regForm.accept_terms,
+        captcha_token: captcha.token,
+        captcha_answer: captchaAnswer.trim(),
       };
       if (regForm.email.trim()) payload.email = regForm.email.trim();
       if (regForm.phone.trim()) payload.phone = regForm.phone.trim();
@@ -229,6 +301,7 @@ export default function AuthSliderPage() {
         if (mapped.email || mapped.phone) setShowOptionalContact(true);
       }
       setRegError(err?.message || 'No pudimos completar el registro. Intenta de nuevo.');
+      loadCaptcha();
     } finally {
       setRegLoading(false);
     }
@@ -440,7 +513,53 @@ export default function AuthSliderPage() {
                       </div>
                     )}
 
-                    <form onSubmit={handleLoginSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '1.05rem' }}>
+                    {pending2fa ? (
+                      <form onSubmit={handleVerify2faSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        <div style={{ padding: '0.85rem 1rem', borderRadius: '14px', backgroundColor: '#F0FDFA', border: '1px solid rgba(13, 148, 136, 0.25)', fontSize: '0.82rem', color: '#0F766E' }}>
+                          <strong>Verificación en dos pasos (Google Authenticator)</strong>
+                          <div style={{ marginTop: '0.2rem', color: '#334155', fontSize: '0.78rem' }}>
+                            Hola {pending2fa.user?.full_name || 'usuario'}, abre Google Authenticator e ingresa el código de 6 dígitos para entrar.
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          autoFocus
+                          className="higea-input"
+                          style={{ width: '100%', textAlign: 'center', fontSize: '1.35rem', fontWeight: 800, letterSpacing: '0.4em', padding: '0.78rem' }}
+                          placeholder="000000"
+                          value={totpCode}
+                          onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        />
+
+                        <button
+                          type="submit"
+                          disabled={totpLoading || totpCode.length < 6}
+                          className="btn-primary"
+                          style={{ width: '100%', padding: '0.84rem 1.35rem' }}
+                        >
+                          {totpLoading ? 'Verificando código...' : 'Verificar código y entrar'}
+                          {!totpLoading && <ArrowRight size={17} />}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPending2fa(null);
+                            setTotpCode('');
+                            setLoginError('');
+                            loadCaptcha();
+                          }}
+                          className="btn-ghost-light"
+                          style={{ width: '100%', justifyContent: 'center', padding: '0.6rem', fontSize: '0.82rem' }}
+                        >
+                          <ArrowLeft size={15} /> Volver al inicio de sesión
+                        </button>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleLoginSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '1.05rem' }}>
                       <div>
                         <label
                           htmlFor="slider-login-identifier"
@@ -505,6 +624,50 @@ export default function AuthSliderPage() {
                         </div>
                       </div>
 
+                      {/* Verificación anti-bot CAPTCHA firmado */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                        <label style={{ fontSize: '0.74rem', fontWeight: 700, color: '#334155', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                          <ShieldCheck size={13} color="#0D9488" /> Verificación de seguridad (anti-bots)
+                        </label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          {captcha.svg ? (
+                            <img src={captcha.svg} alt="Verificación CAPTCHA" style={{ height: '42px', borderRadius: '10px', flexShrink: 0 }} />
+                          ) : (
+                            <div style={{ width: '148px', height: '42px', borderRadius: '10px', backgroundColor: '#F0FDFA' }} />
+                          )}
+                          <button
+                            type="button"
+                            onClick={loadCaptcha}
+                            disabled={captchaLoading}
+                            aria-label="Generar nuevo CAPTCHA"
+                            style={{
+                              width: '38px',
+                              height: '42px',
+                              borderRadius: '10px',
+                              border: '1px solid rgba(13, 148, 136, 0.24)',
+                              backgroundColor: '#FFFFFF',
+                              color: '#0F766E',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <RefreshCw size={15} className={captchaLoading ? 'animate-spin' : ''} />
+                          </button>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            className="higea-input"
+                            style={{ flex: 1, height: '42px', padding: '0 0.75rem', fontSize: '0.88rem', fontWeight: 700 }}
+                            placeholder="Resultado"
+                            value={captchaAnswer}
+                            onChange={(e) => setCaptchaAnswer(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
                       <button
                         type="submit"
                         disabled={loginLoading}
@@ -515,6 +678,7 @@ export default function AuthSliderPage() {
                         {!loginLoading && <ArrowRight size={17} />}
                       </button>
                     </form>
+                    )}
 
                     {/* Accesos de demostración en móvil/tablet (en escritorio flotan en el HUD derecho) */}
                     <div className="higea-auth-demo-mobile" style={{ marginTop: '1.15rem' }}>
@@ -990,6 +1154,45 @@ export default function AuthSliderPage() {
                         {regFieldErrors.consents && (
                           <span style={{ fontSize: '0.72rem', color: '#DC2626' }}>{regFieldErrors.consents}</span>
                         )}
+                      </div>
+
+                      {/* Verificación anti-bot CAPTCHA firmado */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        {captcha.svg ? (
+                          <img src={captcha.svg} alt="Verificación CAPTCHA" style={{ height: '40px', borderRadius: '10px', flexShrink: 0 }} />
+                        ) : (
+                          <div style={{ width: '140px', height: '40px', borderRadius: '10px', backgroundColor: '#F0FDFA' }} />
+                        )}
+                        <button
+                          type="button"
+                          onClick={loadCaptcha}
+                          disabled={captchaLoading}
+                          aria-label="Generar nuevo CAPTCHA"
+                          style={{
+                            width: '36px',
+                            height: '40px',
+                            borderRadius: '10px',
+                            border: '1px solid rgba(13, 148, 136, 0.24)',
+                            backgroundColor: '#FFFFFF',
+                            color: '#0F766E',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <RefreshCw size={14} className={captchaLoading ? 'animate-spin' : ''} />
+                        </button>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          className="higea-input"
+                          style={{ flex: 1, height: '40px', padding: '0 0.7rem', fontSize: '0.84rem', fontWeight: 700 }}
+                          placeholder="Resultado anti-bot"
+                          value={captchaAnswer}
+                          onChange={(e) => setCaptchaAnswer(e.target.value)}
+                        />
                       </div>
 
                       <button

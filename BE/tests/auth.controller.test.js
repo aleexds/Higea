@@ -1,6 +1,6 @@
 'use strict';
 
-process.env.JWT_SECRET = 'test_secret_higea_2026';
+process.env.JWT_SECRET = process.env.JWT_SECRET || require('crypto').randomBytes(32).toString('hex');
 
 const request = require('supertest');
 const jwt = require('jsonwebtoken');

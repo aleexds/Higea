@@ -12,8 +12,41 @@ async function ensureCheckinTable() {
   checkinTableReady = true;
 }
 
+let legalConsentTableReady = false;
+async function ensureLegalConsentTable() {
+  if (legalConsentTableReady || !db.PatientLegalConsent) return;
+  await db.PatientLegalConsent.sync();
+  legalConsentTableReady = true;
+}
+
+const LEGAL_CONSENT_CATALOG = {
+  emergency_ice_card: {
+    title: 'Tarjeta Médica de Emergencia + Código QR Público (ICE)',
+    legal_basis: 'Ley N.º 8968 de Protección de la Persona frente al Tratamiento de sus Datos Personales (Arts. 5, 9 y 10) — Consentimiento expreso para datos sensibles de emergencia.',
+    default_accepted: false,
+  },
+  clinical_interoperability: {
+    title: 'Interoperabilidad y Compartición de Expediente entre Especialistas',
+    legal_basis: 'Ley General de Salud N.º 5395 y Reglamento del Expediente Digital Único en Salud (EDUS) — Intercambio clínico entre médicos tratantes de Higea.',
+    default_accepted: true,
+  },
+  ai_clinical_support: {
+    title: 'Asistencia Clínica con Inteligencia Artificial (Teles y Escáner IA)',
+    legal_basis: 'Ley N.º 8968 (Art. 5) — Autorización de procesamiento automatizado de apoyo clínico bajo supervisión médica humana.',
+    default_accepted: true,
+  },
+  medical_notifications: {
+    title: 'Alertas Clínicas, Recordatorios y Seguimiento de Adherencia',
+    legal_basis: 'Ley N.º 8968 — Notificaciones operativas de citas, medicación y alertas al equipo médico tratante.',
+    default_accepted: true,
+  },
+};
+
 function signEmergencyToken(patient) {
-  const secret = process.env.JWT_SECRET || 'higea_emergency_ice_secret_v1';
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new AppError('Configuración de seguridad JWT_SECRET incompleta en el servidor.', 500, 'CONFIG_ERROR');
+  }
   const sig = crypto
     .createHmac('sha256', secret)
     .update(`ice:${patient.id}:${patient.medical_record_number}`)
@@ -420,12 +453,35 @@ async function buildIcePayload(patient) {
 
 async function getEmergencyCard(req, res, next) {
   try {
+    await ensureLegalConsentTable();
     const patient = await findOwnPatient(req.user.id);
-    const token = signEmergencyToken(patient);
+    const consent = await db.PatientLegalConsent.findOne({
+      where: { patient_id: patient.id, consent_key: 'emergency_ice_card' },
+    });
+    const consented = Boolean(consent?.accepted);
     const card = await buildIcePayload(patient);
+
+    if (!consented) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          consented: false,
+          consented_at: null,
+          legal_basis: LEGAL_CONSENT_CATALOG.emergency_ice_card.legal_basis,
+          token: null,
+          share_path: null,
+          card,
+        },
+      });
+    }
+
+    const token = signEmergencyToken(patient);
     return res.status(200).json({
       success: true,
       data: {
+        consented: true,
+        consented_at: consent.accepted_at,
+        legal_basis: consent.legal_basis,
         token,
         share_path: `/emergency/${token}`,
         card,
@@ -438,6 +494,7 @@ async function getEmergencyCard(req, res, next) {
 
 async function getPublicEmergencyCard(req, res, next) {
   try {
+    await ensureLegalConsentTable();
     const rawToken = String(req.params.token || '').trim();
     const [idStr, sig] = rawToken.split('-');
     const patientId = Number(idStr);
@@ -455,8 +512,90 @@ async function getPublicEmergencyCard(req, res, next) {
       throw new AppError('Código de emergencia inválido o expirado.', 403, 'INVALID_EMERGENCY_SIGNATURE');
     }
 
+    const consent = await db.PatientLegalConsent.findOne({
+      where: { patient_id: patient.id, consent_key: 'emergency_ice_card', accepted: true },
+    });
+    if (!consent) {
+      throw new AppError(
+        'Esta tarjeta de emergencia se encuentra desactivada por decisión del paciente conforme a la Ley N.º 8968 de Costa Rica.',
+        403,
+        'ICE_CONSENT_REQUIRED'
+      );
+    }
+
     const card = await buildIcePayload(patient);
     return res.status(200).json({ success: true, data: card });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getPatientLegalConsents(req, res, next) {
+  try {
+    await ensureLegalConsentTable();
+    const patient = await findOwnPatient(req.user.id);
+    const savedRows = await db.PatientLegalConsent.findAll({
+      where: { patient_id: patient.id },
+    });
+    const byKey = new Map(savedRows.map((r) => [r.consent_key, r]));
+
+    const items = Object.entries(LEGAL_CONSENT_CATALOG).map(([key, meta]) => {
+      const row = byKey.get(key);
+      return {
+        consent_key: key,
+        title: meta.title,
+        legal_basis: meta.legal_basis,
+        accepted: row ? Boolean(row.accepted) : meta.default_accepted,
+        version: row?.version || '2026.1-CR',
+        accepted_at: row?.accepted_at || null,
+        revoked_at: row?.revoked_at || null,
+      };
+    });
+
+    return res.status(200).json({ success: true, data: items });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function upsertPatientLegalConsent(req, res, next) {
+  try {
+    await ensureLegalConsentTable();
+    const patient = await findOwnPatient(req.user.id);
+    const consentKey = String(req.body.consent_key || '').trim();
+    const accepted = Boolean(req.body.accepted);
+    const meta = LEGAL_CONSENT_CATALOG[consentKey];
+    if (!meta) {
+      throw new AppError('Tipo de consentimiento legal no válido.', 400, 'INVALID_CONSENT_KEY');
+    }
+
+    const now = new Date();
+    const existing = await db.PatientLegalConsent.findOne({
+      where: { patient_id: patient.id, consent_key: consentKey },
+    });
+
+    const payload = {
+      patient_id: patient.id,
+      user_id: req.user.id,
+      consent_key: consentKey,
+      legal_basis: meta.legal_basis,
+      accepted,
+      version: '2026.1-CR',
+      ip_address: req.ip || null,
+      user_agent: String(req.get('user-agent') || '').slice(0, 250),
+      accepted_at: accepted ? now : existing?.accepted_at || null,
+      revoked_at: accepted ? null : now,
+    };
+
+    const record = existing ? await existing.update(payload) : await db.PatientLegalConsent.create(payload);
+
+    return res.status(200).json({
+      success: true,
+      message: accepted
+        ? `Consentimiento "${meta.title}" activado bajo Ley N.º 8968.`
+        : `Consentimiento "${meta.title}" revocado correctamente.`,
+      data: record,
+    });
   } catch (err) {
     return next(err);
   }
@@ -622,6 +761,8 @@ module.exports = {
   updateOwnAppointment,
   getEmergencyCard,
   getPublicEmergencyCard,
+  getPatientLegalConsents,
+  upsertPatientLegalConsent,
   getMyCheckins,
   upsertTodayCheckin,
   getDoctorPatientAlerts,

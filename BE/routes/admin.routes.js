@@ -86,6 +86,7 @@ router.patch(
   adminController.updateAppointmentStatusAdmin
 );
 router.get('/ai-runs', adminController.listAiRuns);
+router.get('/ai-analytics', adminController.getAiAnalytics);
 router.get('/system-health', adminController.getSystemHealth);
 router.post(
   '/doctor-patients',

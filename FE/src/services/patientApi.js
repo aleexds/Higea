@@ -40,6 +40,12 @@ export const patientApi = {
       body: { mode, image_data_url, description, visual_context },
     }),
   getEmergencyCard: () => apiRequest('/patient/emergency-card'),
+  getLegalConsents: () => apiRequest('/patient/legal-consents'),
+  saveLegalConsent: ({ consent_key, accepted }) =>
+    apiRequest('/patient/legal-consents', {
+      method: 'POST',
+      body: { consent_key, accepted: Boolean(accepted) },
+    }),
   getPublicEmergencyCard: (token) =>
     apiRequest(`/emergency/${encodeURIComponent(token)}`, { skipAuthRedirect: true }),
   getCheckins: () => apiRequest('/patient/checkins'),

@@ -39,7 +39,11 @@ export default function PatientMobileAppPage() {
     typeof window !== 'undefined' ? window.innerWidth <= MOBILE_MAX_WIDTH : true
   );
   const [showSplash, setShowSplash] = useState(true);
-  const [activeTab, setActiveTab] = useState('home');
+  const [activeTab, setActiveTab] = useState(() => {
+    if (typeof window === 'undefined') return 'home';
+    const param = new URLSearchParams(window.location.search).get('tab');
+    return TABS.some((t) => t.id === param) ? param : 'home';
+  });
   const [slideDir, setSlideDir] = useState('right'); // 'right' | 'left'
   const [overview, setOverview] = useState(null);
   const [loading, setLoading] = useState(true);

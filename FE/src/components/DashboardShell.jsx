@@ -1,7 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, X, RefreshCw } from 'lucide-react';
+import { LogOut, Menu, X, RefreshCw, ShieldCheck } from 'lucide-react';
 import HigeaLogo from './HigeaLogo';
+import TwoFactorSettingsModal from './TwoFactorSettingsModal';
 import { useAuth, getRoleLabel } from '../context/AuthContext';
 
 function getInitials(name = '') {
@@ -46,6 +47,7 @@ export default function DashboardShell({
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [show2faModal, setShow2faModal] = useState(false);
   const prevTabRef = useRef(activeTab);
   const directionRef = useRef('forward');
 
@@ -167,6 +169,17 @@ export default function DashboardShell({
                 </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShow2faModal(true)}
+              title="Autenticación en dos pasos (Google Authenticator)"
+              aria-label="Configurar 2FA"
+              className="btn-ghost-light"
+              style={{ padding: '0.48rem 0.68rem', borderRadius: '11px', fontSize: '0.74rem', fontWeight: 700, color: '#0F766E' }}
+            >
+              <ShieldCheck size={15} /> 2FA
+            </button>
 
             <button
               type="button"
@@ -341,6 +354,8 @@ export default function DashboardShell({
           </div>
         </main>
       </div>
+
+      {show2faModal && <TwoFactorSettingsModal onClose={() => setShow2faModal(false)} />}
     </div>
   );
 }

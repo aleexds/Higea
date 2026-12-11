@@ -15,6 +15,19 @@ router.get('/medications', patientController.getMyMedications);
 router.get('/doctors', patientController.getAvailableDoctors);
 router.get('/appointments', patientController.getMyAppointments);
 router.get('/emergency-card', patientController.getEmergencyCard);
+router.get('/legal-consents', patientController.getPatientLegalConsents);
+router.post(
+  '/legal-consents',
+  validateBody({
+    consent_key: {
+      required: true,
+      type: 'string',
+      enum: ['emergency_ice_card', 'clinical_interoperability', 'ai_clinical_support', 'medical_notifications'],
+    },
+    accepted: { required: true, type: 'boolean' },
+  }),
+  patientController.upsertPatientLegalConsent
+);
 router.get('/checkins', patientController.getMyCheckins);
 router.post('/checkins', patientController.upsertTodayCheckin);
 
