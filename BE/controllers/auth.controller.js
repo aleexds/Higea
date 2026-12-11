@@ -25,10 +25,11 @@ function getLoginAttemptKey(req) {
 }
 
 function getCookieOptions() {
+  const isProd = process.env.NODE_ENV === 'production';
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
     path: '/',
     maxAge: 8 * 60 * 60 * 1000, // 8 horas
   };
@@ -41,10 +42,11 @@ function setSessionCookie(res, token) {
 }
 
 function clearSessionCookie(res) {
+  const isProd = process.env.NODE_ENV === 'production';
   res.clearCookie('higea_session', {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
     path: '/',
   });
 }
