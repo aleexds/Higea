@@ -66,6 +66,7 @@ export default function AdminClinicPage() {
   const [tenants, setTenants] = useState([]);
   const [apiKeys, setApiKeys] = useState([]);
   const [aiRuns, setAiRuns] = useState([]);
+  const [aiAnalytics, setAiAnalytics] = useState(null);
   const [systemHealth, setSystemHealth] = useState(null);
   const [refreshingHealth, setRefreshingHealth] = useState(false);
 
@@ -89,6 +90,7 @@ export default function AdminClinicPage() {
         tenantsRes,
         keysRes,
         runsRes,
+        analyticsRes,
         healthRes,
       ] = await Promise.all([
         adminApi.getDashboard().catch(() => null),
@@ -99,6 +101,7 @@ export default function AdminClinicPage() {
         adminApi.getTenants().catch(() => null),
         adminApi.getApiKeys().catch(() => null),
         adminApi.getAiRuns(40).catch(() => null),
+        adminApi.getAiAnalytics().catch(() => null),
         adminApi.getSystemHealth().catch(() => null),
       ]);
 
@@ -110,6 +113,7 @@ export default function AdminClinicPage() {
       setTenants(Array.isArray(tenantsRes?.data) ? tenantsRes.data : []);
       setApiKeys(Array.isArray(keysRes?.data) ? keysRes.data : []);
       setAiRuns(Array.isArray(runsRes?.data) ? runsRes.data : []);
+      setAiAnalytics(analyticsRes?.data || null);
       setSystemHealth(healthRes?.data || null);
     } catch (err) {
       setErrorMsg(err?.message || 'No se pudieron cargar los datos de gerencia.');
@@ -272,6 +276,7 @@ export default function AdminClinicPage() {
           tenants={tenants}
           apiKeys={apiKeys}
           aiRuns={aiRuns}
+          aiAnalytics={aiAnalytics}
           onDataChanged={() => loadAll(true)}
           onFeedback={showToast}
         />

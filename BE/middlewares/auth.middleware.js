@@ -49,16 +49,34 @@ function clearRevokedTokens() {
   revokedTokens.clear();
 }
 
+function extractCookieToken(req) {
+  const raw = req.headers?.cookie;
+  if (!raw || typeof raw !== 'string') return null;
+  const pairs = raw.split(';');
+  for (const part of pairs) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === 'higea_session') {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
 async function authenticateJWT(req, res, next) {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const bearerToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const cookieToken = extractCookieToken(req);
+  const token = bearerToken || cookieToken;
+
+  if (!token) {
     return res.status(401).json({
       success: false,
-      message: 'Token de autenticación requerido (Authorization: Bearer <token>).',
+      message: 'Autenticación requerida. Inicia sesión para acceder a este recurso.',
     });
   }
 
-  const token = authHeader.slice(7).trim();
   const secret = process.env.JWT_SECRET;
   if (!secret) {
     return res.status(500).json({

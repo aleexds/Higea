@@ -1,0 +1,40 @@
+{
+  "id": "higea-patient-app",
+  "name": "Higea — Portal del Paciente",
+  "short_name": "Higea",
+  "description": "Inteligencia clínica, cercanía humana. Tu expediente médico, citas, planes 3D y agente Teles en vivo.",
+  "start_url": "/patient",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#041D24",
+  "theme_color": "#0D9488",
+  "lang": "es-CR",
+  "categories": ["medical", "health"],
+  "icons": [
+    {
+      "src": "/icons/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Inicio Higea",
+      "short_name": "Inicio",
+      "url": "/patient"
+    },
+    {
+      "name": "Hablar con Teles",
+      "short_name": "Teles IA",
+      "url": "/patient?tab=assistant"
+    }
+  ]
+}

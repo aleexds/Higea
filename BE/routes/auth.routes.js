@@ -37,6 +37,8 @@ function validateIdentifierMiddleware(req, res, next) {
   return next();
 }
 
+router.get('/captcha', authController.getCaptcha);
+
 router.post(
   '/register',
   authStrictLimiter,
@@ -64,6 +66,31 @@ router.post(
 
 router.post('/logout', authenticateJWT, authController.logout);
 router.get('/me', authenticateJWT, authController.me);
+
+// Autenticación en dos pasos (2FA · Google Authenticator TOTP RFC 6238)
+router.get('/2fa/status', authenticateJWT, authController.getTwoFactorStatus);
+router.post('/2fa/setup', authenticateJWT, authController.setupTwoFactor);
+router.post(
+  '/2fa/verify-setup',
+  authenticateJWT,
+  validateBody({ code: { required: true, type: 'string', minLength: 6, maxLength: 8 } }),
+  authController.verifyTwoFactorSetup
+);
+router.post(
+  '/2fa/disable',
+  authenticateJWT,
+  validateBody({ code: { required: true, type: 'string', minLength: 6, maxLength: 8 } }),
+  authController.disableTwoFactor
+);
+router.post(
+  '/2fa/verify-login',
+  authStrictLimiter,
+  validateBody({
+    pending_2fa_token: { required: true, type: 'string', minLength: 20 },
+    code: { required: true, type: 'string', minLength: 6, maxLength: 8 },
+  }),
+  authController.verifyTwoFactorLogin
+);
 
 router.post(
   '/change-password',

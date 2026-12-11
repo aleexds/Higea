@@ -68,6 +68,7 @@ export const adminApi = {
       method: 'PATCH',
     }),
   getAiRuns: (limit = 40) => apiRequest(`/admin/ai-runs?limit=${limit}`),
+  getAiAnalytics: () => apiRequest('/admin/ai-analytics'),
   getSystemHealth: () => apiRequest('/admin/system-health'),
   runMetricsAnalyst: (focus = 'executive_summary') =>
     apiRequest('/agents/metrics-analyst', {

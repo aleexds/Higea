@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import {
@@ -12,6 +12,7 @@ import {
   QrCode,
   ShieldAlert,
   ShieldCheck,
+  ShieldOff,
   X,
 } from 'lucide-react';
 import { patientApi } from '../../services/patientApi';
@@ -23,43 +24,61 @@ function extractPhone(str = '') {
 
 export default function PatientEmergencyCardModal({ onClose }) {
   const [loading, setLoading] = useState(true);
+  const [savingConsent, setSavingConsent] = useState(false);
+  const [consentChecked, setConsentChecked] = useState(false);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    let active = true;
+  const loadCard = useCallback(async () => {
     setLoading(true);
-    patientApi
-      .getEmergencyCard()
-      .then(async (res) => {
-        if (!active) return;
-        const payload = res?.data || null;
-        setData(payload);
-        if (payload?.share_path) {
-          const fullUrl = `${window.location.origin}${payload.share_path}`;
-          const png = await QRCode.toDataURL(fullUrl, {
-            width: 220,
-            margin: 1,
-            errorCorrectionLevel: 'M',
-            color: { dark: '#0F172A', light: '#FFFFFF' },
-          });
-          if (active) setQrDataUrl(png);
-        }
-      })
-      .catch((err) => {
-        if (active) setError(err?.message || 'No se pudo generar la tarjeta de emergencia.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    setError(null);
+    try {
+      const res = await patientApi.getEmergencyCard();
+      const payload = res?.data || null;
+      setData(payload);
+      if (payload?.consented && payload?.share_path) {
+        const fullUrl = `${window.location.origin}${payload.share_path}`;
+        const png = await QRCode.toDataURL(fullUrl, {
+          width: 220,
+          margin: 1,
+          errorCorrectionLevel: 'M',
+          color: { dark: '#0F172A', light: '#FFFFFF' },
+        });
+        setQrDataUrl(png);
+      } else {
+        setQrDataUrl('');
+      }
+    } catch (err) {
+      setError(err?.message || 'No se pudo cargar la tarjeta de emergencia.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    loadCard();
+  }, [loadCard]);
+
+  const handleToggleIceConsent = async (accepted) => {
+    setSavingConsent(true);
+    setError(null);
+    try {
+      await patientApi.saveLegalConsent({
+        consent_key: 'emergency_ice_card',
+        accepted,
+      });
+      await loadCard();
+    } catch (err) {
+      setError(err?.message || 'No se pudo actualizar tu consentimiento Ley N.º 8968.');
+    } finally {
+      setSavingConsent(false);
+    }
+  };
+
   const card = data?.card || null;
+  const consented = Boolean(data?.consented);
   const shareUrl = data?.share_path ? `${window.location.origin}${data.share_path}` : '';
   const emergencyTel = extractPhone(card?.emergency_contact);
 
@@ -110,11 +129,10 @@ export default function PatientEmergencyCardModal({ onClose }) {
           gap: '0.85rem',
         }}
       >
-        {/* Cabecera */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
           <div>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', fontSize: '0.67rem', fontWeight: 800, color: '#DC2626', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-              <HeartPulse size={12} /> Identificación Médica ICE
+              <HeartPulse size={12} /> Identificación Médica ICE · Ley N.º 8968
             </span>
             <h2 style={{ margin: '0.1rem 0 0', fontFamily: 'var(--font-display)', fontSize: '1.12rem', fontWeight: 700, color: '#0F172A' }}>
               Tarjeta de Emergencia + QR
@@ -144,7 +162,7 @@ export default function PatientEmergencyCardModal({ onClose }) {
         {loading && (
           <div style={{ padding: '2rem 0', textAlign: 'center', color: '#64748B', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
             <Loader2 size={22} className="animate-spin" color="#DC2626" />
-            Generando código QR clínico firmado...
+            Verificando consentimiento Ley N.º 8968...
           </div>
         )}
 
@@ -154,9 +172,66 @@ export default function PatientEmergencyCardModal({ onClose }) {
           </div>
         )}
 
-        {!loading && card && (
+        {/* PASO OBLIGATORIO: CONSENTIMIENTO INFORMADO LEY N.º 8968 ANTES DE ACTIVAR EL QR PÚBLICO */}
+        {!loading && card && !consented && (
+          <div
+            style={{
+              borderRadius: '18px',
+              padding: '1rem',
+              backgroundColor: '#F8FAFC',
+              border: '1px solid rgba(13, 148, 136, 0.25)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.75rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: '#0F766E' }}>
+              <ShieldCheck size={18} />
+              <strong style={{ fontSize: '0.9rem', color: '#0F172A' }}>
+                Consentimiento Informado Requerido (Ley N.º 8968)
+              </strong>
+            </div>
+
+            <p style={{ margin: 0, fontSize: '0.75rem', color: '#334155', lineHeight: 1.5 }}>
+              Conforme a los <strong>Artículos 5, 9 y 10 de la Ley N.º 8968 de Costa Rica</strong> (Protección de Datos Sensibles de Salud), tu Tarjeta de Emergencia ICE permanece <strong>desactivada por defecto</strong> hasta que otorgues tu autorización expresa.
+            </p>
+
+            <div style={{ padding: '0.68rem 0.78rem', borderRadius: '12px', backgroundColor: '#FFFFFF', border: '1px solid rgba(15, 23, 42, 0.08)', fontSize: '0.72rem', color: '#475569', lineHeight: 1.48 }}>
+              <strong style={{ color: '#0F172A' }}>Qué se mostrará al escanear tu QR:</strong>
+              <div>• Nombre, edad, tipo de sangre ({card.blood_type}), alergias críticas, condiciones crónicas, lista de medicamentos activos y contacto de emergencia.</div>
+              <div style={{ marginTop: '0.28rem', color: '#0F766E', fontWeight: 600 }}>
+                Nunca se expondrán reportes médicos, estudios, correo, dirección ni notas clínicas privadas. Puedes revocar este permiso en cualquier momento.
+              </div>
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', fontSize: '0.75rem', color: '#0F172A', cursor: 'pointer', lineHeight: 1.42 }}>
+              <input
+                type="checkbox"
+                checked={consentChecked}
+                onChange={(e) => setConsentChecked(e.target.checked)}
+                style={{ marginTop: '0.12rem', width: '16px', height: '16px', accentColor: '#0D9488', flexShrink: 0 }}
+              />
+              <span>
+                Otorgo mi <strong>consentimiento libre, expreso e informado (Ley N.º 8968)</strong> para activar mi Tarjeta Médica ICE con código QR para atención de urgencias.
+              </span>
+            </label>
+
+            <button
+              type="button"
+              disabled={!consentChecked || savingConsent}
+              onClick={() => handleToggleIceConsent(true)}
+              className="btn-primary"
+              style={{ width: '100%', padding: '0.68rem', borderRadius: '14px', fontSize: '0.8rem', opacity: consentChecked ? 1 : 0.55 }}
+            >
+              {savingConsent ? <Loader2 size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
+              {savingConsent ? 'Registrando consentimiento...' : 'Activar Tarjeta ICE (Ley N.º 8968)'}
+            </button>
+          </div>
+        )}
+
+        {/* TARJETA ACTIVA CON CONSENTIMIENTO REGISTRADO */}
+        {!loading && card && consented && (
           <>
-            {/* Tarjeta ICE + QR */}
             <div
               style={{
                 position: 'relative',
@@ -198,7 +273,6 @@ export default function PatientEmergencyCardModal({ onClose }) {
                 </div>
               </div>
 
-              {/* QR Real Escaneable */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', backgroundColor: '#FFFFFF', padding: '0.75rem', borderRadius: '16px', border: '1px solid rgba(15, 23, 42, 0.08)' }}>
                 {qrDataUrl ? (
                   <img
@@ -211,17 +285,16 @@ export default function PatientEmergencyCardModal({ onClose }) {
                     <QrCode size={32} color="#94A3B8" />
                   </div>
                 )}
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', fontSize: '0.68rem', fontWeight: 800, color: '#0F766E', textTransform: 'uppercase' }}>
-                    <ShieldCheck size={12} /> QR Clínico Seguro
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '0.32rem' }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', fontSize: '0.66rem', fontWeight: 800, color: '#0F766E', textTransform: 'uppercase' }}>
+                    <ShieldCheck size={12} /> Activa · Ley N.º 8968
                   </div>
-                  <p style={{ margin: 0, fontSize: '0.71rem', color: '#475569', lineHeight: 1.4 }}>
-                    Cualquier paramédico o sala de urgencias puede escanear este QR para ver solo tus datos vitales ICE sin acceder al resto de tu expediente.
+                  <p style={{ margin: 0, fontSize: '0.7rem', color: '#475569', lineHeight: 1.4 }}>
+                    Autorizada por ti el {data?.consented_at ? new Date(data.consented_at).toLocaleDateString('es-CR') : 'hoy'}. Escaneable en emergencias.
                   </p>
                 </div>
               </div>
 
-              {/* Alergias y Condiciones */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
                 <div style={{ padding: '0.55rem 0.7rem', borderRadius: '12px', backgroundColor: '#FEF2F2', border: '1px solid rgba(239, 68, 68, 0.22)', fontSize: '0.74rem', color: '#991B1B' }}>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', fontWeight: 800, fontSize: '0.64rem', textTransform: 'uppercase' }}>
@@ -279,7 +352,6 @@ export default function PatientEmergencyCardModal({ onClose }) {
               </div>
             </div>
 
-            {/* Acciones: Copiar enlace y abrir vista pública */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
               <button
                 type="button"
@@ -300,6 +372,29 @@ export default function PatientEmergencyCardModal({ onClose }) {
                 <ExternalLink size={14} /> Vista paramédico
               </a>
             </div>
+
+            <button
+              type="button"
+              disabled={savingConsent}
+              onClick={() => handleToggleIceConsent(false)}
+              style={{
+                width: '100%',
+                padding: '0.55rem',
+                borderRadius: '12px',
+                border: '1px solid rgba(239, 68, 68, 0.25)',
+                backgroundColor: '#FEF2F2',
+                color: '#B91C1C',
+                fontSize: '0.74rem',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.35rem',
+                cursor: 'pointer',
+              }}
+            >
+              <ShieldOff size={14} /> Revocar consentimiento y desactivar QR
+            </button>
           </>
         )}
       </div>

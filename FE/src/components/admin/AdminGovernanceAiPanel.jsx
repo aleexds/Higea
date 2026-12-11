@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { adminApi } from '../../services/adminApi';
+import AdminAiAnalyticsSection from './AdminAiAnalyticsSection';
 
 function toCleanPlainText(raw = '') {
   return String(raw || '')
@@ -34,6 +35,7 @@ export default function AdminGovernanceAiPanel({
   tenants = [],
   apiKeys = [],
   aiRuns = [],
+  aiAnalytics = null,
   onDataChanged,
   onFeedback,
 }) {
@@ -115,6 +117,9 @@ export default function AdminGovernanceAiPanel({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+      {/* Analítica Completa de IA y Cálculo de Gasto de Tokens */}
+      <AdminAiAnalyticsSection analytics={aiAnalytics} />
+
       {/* Copilotos Ejecutivos IA */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: '1rem' }}>
         {/* Analista de Métricas IA */}

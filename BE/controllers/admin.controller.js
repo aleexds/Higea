@@ -620,6 +620,228 @@ async function getSystemHealth(req, res, next) {
   }
 }
 
+const AI_MODEL_PRICING_PER_1M = {
+  'deepseek-chat': { input: 0.27, output: 1.1 },
+  'deepseek-reasoner': { input: 0.55, output: 2.19 },
+  'gpt-4o-mini': { input: 0.15, output: 0.6 },
+  'gpt-4o': { input: 2.5, output: 10.0 },
+  'gemini-2.0-flash': { input: 0.1, output: 0.4 },
+  'higea-deterministic-v1': { input: 0, output: 0 },
+};
+
+function estimateTokensFromPayload(payload, baseOverhead = 0) {
+  if (!payload) return baseOverhead;
+  const str = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  return Math.max(baseOverhead, Math.round(str.length / 3.8) + baseOverhead);
+}
+
+function resolveModelPricing(provider = '', model = '') {
+  const m = String(model || '').toLowerCase();
+  const p = String(provider || '').toLowerCase();
+  if (p.includes('local') || m.includes('deterministic')) return { input: 0, output: 0 };
+  if (AI_MODEL_PRICING_PER_1M[m]) return AI_MODEL_PRICING_PER_1M[m];
+  if (p.includes('deepseek')) return AI_MODEL_PRICING_PER_1M['deepseek-chat'];
+  if (p.includes('openai')) return AI_MODEL_PRICING_PER_1M['gpt-4o-mini'];
+  if (p.includes('gemini')) return AI_MODEL_PRICING_PER_1M['gemini-2.0-flash'];
+  return AI_MODEL_PRICING_PER_1M['deepseek-chat'];
+}
+
+async function getAiAnalytics(req, res, next) {
+  try {
+    const [runs, exchangeRate] = await Promise.all([
+      db.AiAgentRun.findAll({
+        order: [['created_at', 'DESC']],
+        limit: 500,
+        raw: true,
+      }),
+      bccrService.getCurrentExchangeRate({ forceRefresh: false }).catch(() => null),
+    ]);
+
+    const sellRate = Number(exchangeRate?.sell_rate) || 445.43;
+
+    let totalInputTokens = 0;
+    let totalOutputTokens = 0;
+    let totalCostUsd = 0;
+    let successCount = 0;
+    let errorCount = 0;
+    let guardrailCount = 0;
+    const latencies = [];
+
+    const byAgentMap = new Map();
+    const byRoleMap = new Map();
+    const byModelMap = new Map();
+    const byDayMap = new Map();
+
+    runs.forEach((run) => {
+      const pricing = resolveModelPricing(run.model_provider, run.model_name);
+      const inputTokens = estimateTokensFromPayload(run.input_payload, 310);
+      const outputTokens = estimateTokensFromPayload(run.output_payload, 45);
+      const runTokens = inputTokens + outputTokens;
+      const runCostUsd =
+        (inputTokens / 1_000_000) * pricing.input + (outputTokens / 1_000_000) * pricing.output;
+
+      totalInputTokens += inputTokens;
+      totalOutputTokens += outputTokens;
+      totalCostUsd += runCostUsd;
+
+      if (run.status === 'success') successCount += 1;
+      else if (run.status === 'blocked_guardrail') guardrailCount += 1;
+      else errorCount += 1;
+
+      const lat = Number(run.latency_ms) || 0;
+      latencies.push(lat);
+
+      // Por agente
+      const agentKey = run.agent_name || 'unknown';
+      const ag = byAgentMap.get(agentKey) || {
+        agent_name: agentKey,
+        runs: 0,
+        success: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        total_tokens: 0,
+        cost_usd: 0,
+        latency_sum: 0,
+      };
+      ag.runs += 1;
+      if (run.status === 'success') ag.success += 1;
+      ag.input_tokens += inputTokens;
+      ag.output_tokens += outputTokens;
+      ag.total_tokens += runTokens;
+      ag.cost_usd += runCostUsd;
+      ag.latency_sum += lat;
+      byAgentMap.set(agentKey, ag);
+
+      // Por rol
+      const roleKey = run.role_used || 'unknown';
+      const rl = byRoleMap.get(roleKey) || {
+        role: roleKey,
+        runs: 0,
+        total_tokens: 0,
+        cost_usd: 0,
+      };
+      rl.runs += 1;
+      rl.total_tokens += runTokens;
+      rl.cost_usd += runCostUsd;
+      byRoleMap.set(roleKey, rl);
+
+      // Por proveedor/modelo
+      const modelKey = `${run.model_provider || 'ia'} · ${run.model_name || 'default'}`;
+      const md = byModelMap.get(modelKey) || {
+        model_label: modelKey,
+        provider: run.model_provider || 'ia',
+        model: run.model_name || 'default',
+        runs: 0,
+        total_tokens: 0,
+        cost_usd: 0,
+        latency_sum: 0,
+      };
+      md.runs += 1;
+      md.total_tokens += runTokens;
+      md.cost_usd += runCostUsd;
+      md.latency_sum += lat;
+      byModelMap.set(modelKey, md);
+
+      // Serie diaria
+      const dayKey = run.created_at ? new Date(run.created_at).toISOString().slice(0, 10) : 'hoy';
+      const dy = byDayMap.get(dayKey) || { date: dayKey, runs: 0, total_tokens: 0, cost_usd: 0 };
+      dy.runs += 1;
+      dy.total_tokens += runTokens;
+      dy.cost_usd += runCostUsd;
+      byDayMap.set(dayKey, dy);
+    });
+
+    latencies.sort((a, b) => a - b);
+    const totalRuns = runs.length;
+    const totalTokens = totalInputTokens + totalOutputTokens;
+    const avgLatencyMs = totalRuns ? Math.round(latencies.reduce((a, b) => a + b, 0) / totalRuns) : 0;
+    const p95LatencyMs = totalRuns ? latencies[Math.min(totalRuns - 1, Math.floor(totalRuns * 0.95))] : 0;
+    const successRatePct = totalRuns ? Number((((successCount + guardrailCount) / totalRuns) * 100).toFixed(1)) : 100;
+
+    const activeDays = Math.max(1, byDayMap.size);
+    const projectedMonthlyCostUsd = (totalCostUsd / activeDays) * 30;
+    const projectedMonthlyTokens = Math.round((totalTokens / activeDays) * 30);
+
+    const byAgent = Array.from(byAgentMap.values())
+      .map((a) => ({
+        agent_name: a.agent_name,
+        runs: a.runs,
+        success_rate_pct: Math.round((a.success / Math.max(1, a.runs)) * 100),
+        input_tokens: a.input_tokens,
+        output_tokens: a.output_tokens,
+        total_tokens: a.total_tokens,
+        avg_latency_ms: Math.round(a.latency_sum / Math.max(1, a.runs)),
+        cost_usd: Number(a.cost_usd.toFixed(5)),
+        cost_crc: Number((a.cost_usd * sellRate).toFixed(2)),
+      }))
+      .sort((a, b) => b.total_tokens - a.total_tokens);
+
+    const byRole = Array.from(byRoleMap.values())
+      .map((r) => ({
+        role: r.role,
+        runs: r.runs,
+        total_tokens: r.total_tokens,
+        share_pct: totalTokens ? Math.round((r.total_tokens / totalTokens) * 100) : 0,
+        cost_usd: Number(r.cost_usd.toFixed(5)),
+        cost_crc: Number((r.cost_usd * sellRate).toFixed(2)),
+      }))
+      .sort((a, b) => b.total_tokens - a.total_tokens);
+
+    const byModel = Array.from(byModelMap.values())
+      .map((m) => ({
+        model_label: m.model_label,
+        provider: m.provider,
+        model: m.model,
+        runs: m.runs,
+        total_tokens: m.total_tokens,
+        avg_latency_ms: Math.round(m.latency_sum / Math.max(1, m.runs)),
+        cost_usd: Number(m.cost_usd.toFixed(5)),
+        cost_crc: Number((m.cost_usd * sellRate).toFixed(2)),
+      }))
+      .sort((a, b) => b.runs - a.runs);
+
+    const dailySeries = Array.from(byDayMap.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-14)
+      .map((d) => ({
+        ...d,
+        cost_usd: Number(d.cost_usd.toFixed(5)),
+        cost_crc: Number((d.cost_usd * sellRate).toFixed(2)),
+      }));
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        exchange_rate_sell: sellRate,
+        summary: {
+          total_runs: totalRuns,
+          success_count: successCount,
+          guardrail_blocks: guardrailCount,
+          error_count: errorCount,
+          success_rate_pct: successRatePct,
+          avg_latency_ms: avgLatencyMs,
+          p95_latency_ms: p95LatencyMs,
+          total_input_tokens: totalInputTokens,
+          total_output_tokens: totalOutputTokens,
+          total_tokens: totalTokens,
+          total_cost_usd: Number(totalCostUsd.toFixed(4)),
+          total_cost_crc: Number((totalCostUsd * sellRate).toFixed(2)),
+          avg_cost_per_run_usd: totalRuns ? Number((totalCostUsd / totalRuns).toFixed(5)) : 0,
+          projected_monthly_tokens: projectedMonthlyTokens,
+          projected_monthly_cost_usd: Number(projectedMonthlyCostUsd.toFixed(4)),
+          projected_monthly_cost_crc: Number((projectedMonthlyCostUsd * sellRate).toFixed(2)),
+        },
+        by_agent: byAgent,
+        by_role: byRole,
+        by_model: byModel,
+        daily_series: dailySeries,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   getDashboardMetrics,
   listTenants,
@@ -641,4 +863,5 @@ module.exports = {
   updateAppointmentStatusAdmin,
   listAiRuns,
   getSystemHealth,
+  getAiAnalytics,
 };

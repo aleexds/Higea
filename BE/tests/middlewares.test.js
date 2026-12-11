@@ -20,7 +20,7 @@ function createMockRes() {
 
 describe('Middlewares de Seguridad y Validación', () => {
   beforeAll(() => {
-    process.env.JWT_SECRET = 'test_secret_higea_2026';
+    process.env.JWT_SECRET = process.env.JWT_SECRET || require('crypto').randomBytes(32).toString('hex');
   });
 
   describe('authenticateJWT', () => {

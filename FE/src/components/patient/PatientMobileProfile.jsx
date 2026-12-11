@@ -8,10 +8,14 @@ import {
   Phone,
   QrCode,
   RefreshCw,
+  Scale,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import PatientEmergencyCardModal from './PatientEmergencyCardModal';
+import PatientCostaRicaLegalModal from './PatientCostaRicaLegalModal';
+import PatientInstallAppCard from './PatientInstallAppCard';
+import TwoFactorSettingsModal from '../TwoFactorSettingsModal';
 
 const GENDER_LABELS = {
   M: 'Masculino',
@@ -48,6 +52,8 @@ export default function PatientMobileProfile({
 }) {
   const patient = overview?.patient || null;
   const [showEmergencyModal, setShowEmergencyModal] = useState(false);
+  const [showLegalModal, setShowLegalModal] = useState(false);
+  const [show2faModal, setShow2faModal] = useState(false);
   const ageYears = calcAge(patient?.date_of_birth);
   const assignedAreas = Array.isArray(patient?.assigned_areas) ? patient.assigned_areas : [];
   const emergencyTel = extractPhone(patient?.emergency_contact);
@@ -248,6 +254,82 @@ export default function PatientMobileProfile({
         <ChevronRight size={18} color="#DC2626" style={{ flexShrink: 0 }} />
       </button>
 
+      {/* CENTRO LEGAL Y CONSENTIMIENTOS COSTA RICA (LEY 8968 / ARCO) */}
+      <button
+        type="button"
+        onClick={() => setShowLegalModal(true)}
+        className="pm-tap-card"
+        style={{
+          width: '100%',
+          borderRadius: '20px',
+          padding: '0.9rem 1.05rem',
+          border: '1px solid rgba(13, 148, 136, 0.22)',
+          backgroundColor: '#FFFFFF',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.75rem',
+          cursor: 'pointer',
+          textAlign: 'left',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.72rem' }}>
+          <div style={{ width: '40px', height: '40px', borderRadius: '13px', backgroundColor: '#F0FDFA', color: '#0D9488', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <Scale size={19} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#0D9488', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              Ley N.º 8968 · Ley General de Salud
+            </div>
+            <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#0F172A' }}>
+              Consentimientos y Privacidad CR
+            </div>
+            <div style={{ fontSize: '0.7rem', color: '#64748B' }}>
+              Compartir datos, IA clínica, ICE QR y derechos ARCO
+            </div>
+          </div>
+        </div>
+        <ChevronRight size={18} color="#0D9488" style={{ flexShrink: 0 }} />
+      </button>
+
+      {/* AUTENTICACIÓN EN DOS PASOS (GOOGLE AUTHENTICATOR 2FA) */}
+      <button
+        type="button"
+        onClick={() => setShow2faModal(true)}
+        className="pm-tap-card"
+        style={{
+          width: '100%',
+          borderRadius: '20px',
+          padding: '0.9rem 1.05rem',
+          border: '1px solid rgba(13, 148, 136, 0.22)',
+          backgroundColor: '#FFFFFF',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.75rem',
+          cursor: 'pointer',
+          textAlign: 'left',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.72rem' }}>
+          <div style={{ width: '40px', height: '40px', borderRadius: '13px', backgroundColor: '#F0FDFA', color: '#0D9488', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <ShieldCheck size={19} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#0D9488', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              Seguridad Reforzada · TOTP
+            </div>
+            <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#0F172A' }}>
+              Google Authenticator (2FA)
+            </div>
+            <div style={{ fontSize: '0.7rem', color: '#64748B' }}>
+              Verificación en dos pasos para proteger tu cuenta
+            </div>
+          </div>
+        </div>
+        <ChevronRight size={18} color="#0D9488" style={{ flexShrink: 0 }} />
+      </button>
+
       {/* 2. DATOS MÉDICOS CRÍTICOS Y EMERGENCIA */}
       <section style={{ backgroundColor: '#FFFFFF', borderRadius: '20px', padding: '1rem', border: '1px solid rgba(13, 148, 136, 0.16)', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
         <strong style={{ fontSize: '0.84rem', color: '#0F172A' }}>Información clínica clave</strong>
@@ -311,6 +393,9 @@ export default function PatientMobileProfile({
         )}
       </section>
 
+      {/* DESCARGAR APP HIGEA (PWA INSTALABLE CONECTADA EN VIVO) */}
+      <PatientInstallAppCard />
+
       {/* 3. CERRAR SESIÓN */}
       <button
         type="button"
@@ -335,6 +420,14 @@ export default function PatientMobileProfile({
       </button>
       {showEmergencyModal && (
         <PatientEmergencyCardModal onClose={() => setShowEmergencyModal(false)} />
+      )}
+
+      {showLegalModal && (
+        <PatientCostaRicaLegalModal onClose={() => setShowLegalModal(false)} />
+      )}
+
+      {show2faModal && (
+        <TwoFactorSettingsModal onClose={() => setShow2faModal(false)} />
       )}
     </div>
   );

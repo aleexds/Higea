@@ -35,7 +35,7 @@ function createMockRes() {
 
 describe('Seguridad Avanzada, Ownership Clínico y Gobernanza Ley 8968', () => {
   beforeAll(() => {
-    process.env.JWT_SECRET = 'test_secret_higea_2026';
+    process.env.JWT_SECRET = process.env.JWT_SECRET || require('crypto').randomBytes(32).toString('hex');
   });
 
   afterEach(() => {

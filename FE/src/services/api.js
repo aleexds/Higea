@@ -60,6 +60,7 @@ export async function apiRequest(path, { method = 'GET', body, token, headers = 
     response = await fetch(`${API_BASE}${path.startsWith('/') ? path : `/${path}`}`, {
       method,
       headers: reqHeaders,
+      credentials: 'include',
       body: body !== undefined ? (body instanceof FormData ? body : JSON.stringify(body)) : undefined,
     });
   } catch {
@@ -102,6 +103,7 @@ export async function apiRequest(path, { method = 'GET', body, token, headers = 
 }
 
 export const authApi = {
+  getCaptcha: () => apiRequest('/auth/captcha', { method: 'GET', skipAuthRedirect: true }),
   login: (credentials) =>
     apiRequest('/auth/login', {
       method: 'POST',
@@ -142,4 +144,17 @@ export const authApi = {
 
   getLegalDocuments: () =>
     apiRequest('/governance/legal-documents', { method: 'GET', skipAuthRedirect: true }),
+
+  getTwoFactorStatus: () => apiRequest('/auth/2fa/status', { method: 'GET' }),
+  setupTwoFactor: () => apiRequest('/auth/2fa/setup', { method: 'POST', body: {} }),
+  verifyTwoFactorSetup: (code) =>
+    apiRequest('/auth/2fa/verify-setup', { method: 'POST', body: { code } }),
+  disableTwoFactor: (code) =>
+    apiRequest('/auth/2fa/disable', { method: 'POST', body: { code } }),
+  verifyTwoFactorLogin: ({ pending_2fa_token, code }) =>
+    apiRequest('/auth/2fa/verify-login', {
+      method: 'POST',
+      body: { pending_2fa_token, code },
+      skipAuthRedirect: true,
+    }),
 };
