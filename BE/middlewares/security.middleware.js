@@ -127,9 +127,53 @@ async function authenticateApiKey(req, res, next) {
   }
 }
 
+const SENSITIVE_PATH_REGEX =
+  /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.git(?:\/|$)|node_modules(?:\/|$)|package(?:-lock)?\.json|config\.js|migrations(?:\/|$)|seeders(?:\/|$))|\.\.|\.(?:sql|pem|key|crt|p12|bak|log)$/i;
+
+/**
+ * Bloquea explícitamente intentos de acceso a archivos sensibles, dotfiles, node_modules o path traversal.
+ */
+function blockSensitivePaths(req, res, next) {
+  let decodedPath = req.originalUrl || req.url || '';
+  try {
+    decodedPath = decodeURIComponent(decodedPath);
+  } catch {
+    return res.status(400).json({
+      success: false,
+      code: 'MALFORMED_PATH',
+      message: 'Ruta de solicitud inválida.',
+    });
+  }
+
+  if (SENSITIVE_PATH_REGEX.test(decodedPath)) {
+    return res.status(403).json({
+      success: false,
+      code: 'ACCESS_DENIED',
+      message: 'Acceso denegado a recursos internos o protegidos.',
+    });
+  }
+
+  return next();
+}
+
+/**
+ * Evita caché de respuestas clínicas y administrativas en proxies o navegadores compartidos.
+ */
+function noStoreClinicalHeaders(req, res, next) {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  return next();
+}
+
 module.exports = {
   sanitizeRequest,
   sanitizeValue,
   createRateLimiter,
   authenticateApiKey,
+  blockSensitivePaths,
+  noStoreClinicalHeaders,
 };

@@ -258,9 +258,9 @@
   border: 1px solid rgba(13, 148, 136, 0.18);
   box-shadow: 0 18px 42px -14px rgba(15, 23, 42, 0.26), 0 4px 12px -4px rgba(13, 148, 136, 0.12);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   align-items: center;
-  padding: 0 0.45rem;
+  padding: 0 0.38rem;
 }
 
 .pm-nav-btn {
@@ -319,4 +319,349 @@
 @keyframes pmPhoneFloat {
   0%, 100% { transform: translateY(0px); }
   50% { transform: translateY(-8px); }
+}
+
+/* ---------- AVISO ANIMADO DE META DE HIDRATACIÓN COMPLETADA ---------- */
+.pm-hydration-toast {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - 2rem);
+  max-width: 410px;
+  z-index: 1200;
+  border-radius: 20px;
+  padding: 0.92rem 1rem;
+  background: linear-gradient(135deg, #065f5b 0%, #0d9488 55%, #0284c7 100%);
+  color: #ffffff;
+  box-shadow: 0 22px 46px -14px rgba(13, 148, 136, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  animation: pmToastDrop 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pm-droplet-bounce {
+  animation: pmDropletBounce 1.2s ease-in-out infinite;
+}
+
+@keyframes pmToastDrop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -26px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes pmDropletBounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-4px) scale(1.1); }
+}
+
+.pm-voice-ring {
+  animation: pmVoiceRing 1.9s ease-out infinite;
+}
+
+@keyframes pmVoiceRing {
+  0% { transform: scale(0.92); opacity: 0.75; }
+  100% { transform: scale(1.26); opacity: 0; }
+}
+
+/* ==========================================================================
+   SISTEMA GLOBAL DE ANIMACIONES NATIVAS PARA TODO EL PORTAL DE PACIENTE
+   ========================================================================== */
+
+/* 1. Fondo vivo sutil con aura clínica respirando */
+.pm-app-root {
+  position: relative;
+  background: radial-gradient(circle at 12% 8%, rgba(20, 184, 166, 0.1) 0%, transparent 42%),
+    radial-gradient(circle at 88% 22%, rgba(56, 189, 248, 0.08) 0%, transparent 38%),
+    linear-gradient(180deg, #effaf8 0%, #f8fafc 38%, #f1f5f9 100%);
+  background-size: 130% 130%;
+  animation: pmBgDrift 14s ease-in-out infinite alternate;
+}
+
+@keyframes pmBgDrift {
+  0% { background-position: 0% 0%; }
+  100% { background-position: 100% 45%; }
+}
+
+/* 2. Entrada en cascada automática para TODAS las secciones y tarjetas de las 6 pestañas */
+.pm-tab-stage > div > div > * {
+  animation: pmSpringUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pm-tab-stage > div > div > *:nth-child(1) { animation-delay: 0.03s; }
+.pm-tab-stage > div > div > *:nth-child(2) { animation-delay: 0.08s; }
+.pm-tab-stage > div > div > *:nth-child(3) { animation-delay: 0.13s; }
+.pm-tab-stage > div > div > *:nth-child(4) { animation-delay: 0.18s; }
+.pm-tab-stage > div > div > *:nth-child(5) { animation-delay: 0.23s; }
+.pm-tab-stage > div > div > *:nth-child(6) { animation-delay: 0.28s; }
+.pm-tab-stage > div > div > *:nth-child(7) { animation-delay: 0.33s; }
+.pm-tab-stage > div > div > *:nth-child(8) { animation-delay: 0.38s; }
+.pm-tab-stage > div > div > *:nth-child(n+9) { animation-delay: 0.42s; }
+
+@keyframes pmSpringUp {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 3. Artículos y tarjetas internas de listas (citas, medicamentos, ejercicios, reportes) */
+.pm-tab-stage article {
+  animation: pmListItemIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.pm-tab-stage article:nth-child(1) { animation-delay: 0.06s; }
+.pm-tab-stage article:nth-child(2) { animation-delay: 0.12s; }
+.pm-tab-stage article:nth-child(3) { animation-delay: 0.18s; }
+.pm-tab-stage article:nth-child(4) { animation-delay: 0.24s; }
+.pm-tab-stage article:nth-child(n+5) { animation-delay: 0.3s; }
+
+.pm-tab-stage article:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px -18px rgba(13, 148, 136, 0.34);
+}
+
+.pm-tab-stage article:active {
+  transform: scale(0.98);
+}
+
+@keyframes pmListItemIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 4. Micro-interacciones táctiles en TODOS los botones e inputs del portal */
+.pm-app-root button {
+  transition:
+    transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.pm-app-root button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.pm-app-root input,
+.pm-app-root select,
+.pm-app-root textarea {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease;
+}
+
+.pm-app-root input:focus,
+.pm-app-root select:focus,
+.pm-app-root textarea:focus {
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+}
+
+/* 5. Carrusel horizontal con pop-in escalonado y elevación táctil */
+.pm-carousel-card {
+  animation: pmCarouselPop 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease;
+}
+
+.pm-carousel-card:nth-child(1) { animation-delay: 0.06s; }
+.pm-carousel-card:nth-child(2) { animation-delay: 0.12s; }
+.pm-carousel-card:nth-child(3) { animation-delay: 0.18s; }
+.pm-carousel-card:nth-child(4) { animation-delay: 0.24s; }
+.pm-carousel-card:nth-child(n+5) { animation-delay: 0.3s; }
+
+.pm-carousel-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 28px -14px rgba(13, 148, 136, 0.28);
+}
+
+@keyframes pmCarouselPop {
+  from {
+    opacity: 0;
+    transform: translateX(18px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.pm-tap-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px -16px rgba(13, 148, 136, 0.28);
+}
+
+/* 6. Barra inferior flotante con entrada elástica, rebote de icono y pulso radar */
+.pm-bottom-nav {
+  animation: pmDockReveal 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+@keyframes pmDockReveal {
+  from {
+    opacity: 0;
+    transform: translateY(34px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pm-nav-btn.is-active {
+  animation: pmActiveGlow 2.8s ease-in-out infinite;
+}
+
+.pm-nav-btn.is-active svg {
+  animation: pmIconBounce 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes pmIconBounce {
+  0% { transform: scale(0.75); }
+  55% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@keyframes pmActiveGlow {
+  0%, 100% { box-shadow: 0 10px 22px -8px rgba(13, 148, 136, 0.68); }
+  50% { box-shadow: 0 12px 28px -6px rgba(20, 184, 166, 0.88); }
+}
+
+.pm-nav-dot {
+  animation: pmDotPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes pmDotPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.55);
+  }
+  50% {
+    transform: scale(1.18);
+    box-shadow: 0 0 0 5px rgba(244, 63, 94, 0);
+  }
+}
+
+/* 7. Modales, escáner láser IA y drawers animados */
+.pm-modal-backdrop {
+  animation: pmBackdropIn 0.24s ease-out both;
+}
+
+.pm-modal-sheet {
+  animation: pmModalSpring 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pmBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pmModalSpring {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pm-scan-laser {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, #2dd4bf 35%, #ffffff 50%, #2dd4bf 65%, transparent 100%);
+  box-shadow: 0 0 16px 3px rgba(45, 212, 191, 0.85);
+  animation: pmLaserSweep 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes pmLaserSweep {
+  0% { top: 10%; opacity: 0.85; }
+  50% { top: 86%; opacity: 1; }
+  100% { top: 10%; opacity: 0.85; }
+}
+
+.pm-result-pop {
+  animation: pmResultPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pmResultPop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pm-expand-reveal {
+  animation: pmExpandReveal 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top center;
+}
+
+@keyframes pmExpandReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scaleY(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+.pm-flame-pulse {
+  animation: pmFlamePulse 1.7s ease-in-out infinite;
+}
+
+@keyframes pmFlamePulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.16) rotate(-5deg); }
+}
+
+.pm-ice-pulse {
+  animation: pmIcePulse 2.2s ease-in-out infinite;
+}
+
+@keyframes pmIcePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.36); }
+  50% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pm-app-root,
+  .pm-tab-stage > div > div > *,
+  .pm-tab-stage article,
+  .pm-carousel-card,
+  .pm-bottom-nav,
+  .pm-nav-btn.is-active,
+  .pm-nav-dot,
+  .pm-modal-backdrop,
+  .pm-modal-sheet,
+  .pm-scan-laser,
+  .pm-result-pop,
+  .pm-expand-reveal,
+  .pm-flame-pulse,
+  .pm-ice-pulse {
+    animation: none !important;
+    transition: none !important;
+  }
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Calendar,
+  Camera,
   Check,
   ChevronRight,
   Clock,
@@ -12,6 +13,7 @@ import {
   HeartPulse,
   LogOut,
   Pill,
+  QrCode,
   RefreshCw,
   ScanSearch,
   ShieldCheck,
@@ -21,6 +23,9 @@ import {
   Video,
   Building2,
 } from 'lucide-react';
+import PatientDailyCheckinCard from './PatientDailyCheckinCard';
+import PatientMobileCameraScanner from './PatientMobileCameraScanner';
+import PatientEmergencyCardModal from './PatientEmergencyCardModal';
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -34,6 +39,23 @@ function getInitials(name = '') {
   if (!parts.length) return 'PA';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function formatMedArea(specialty = '') {
+  const s = String(specialty || '');
+  if (/odontolog|ortodon|dent/i.test(s)) return 'Odontología';
+  if (/im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(s)) return 'Imágenes Médicas';
+  if (/fisioterap|rehabilitaci[oó]n|kinesiol|terapia\s+f[ií]sica/i.test(s)) return 'Fisioterapia';
+  if (/nutrici[oó]n|diet[eé]t|metabolis/i.test(s)) return 'Nutrición Clínica';
+  if (/medicina\s+general|atenci[oó]n\s+primaria|medicina\s+familiar/i.test(s)) return 'Medicina General';
+  return s.trim() || 'Medicina General';
+}
+
+function calcAgeYears(dob) {
+  if (!dob) return null;
+  const d = new Date(dob);
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.max(0, Math.floor((Date.now() - d.getTime()) / (365.25 * 24 * 60 * 60 * 1000)));
 }
 
 function formatShortDate(iso) {
@@ -71,6 +93,8 @@ export default function PatientMobileHome({
   }, [patient?.id]);
 
   const [takenMedIds, setTakenMedIds] = useState({});
+  const [scannerMode, setScannerMode] = useState(null); // 'meal' | 'medication' | null
+  const [showEmergencyModal, setShowEmergencyModal] = useState(false);
 
   useEffect(() => {
     try {
@@ -105,6 +129,7 @@ export default function PatientMobileHome({
         id: `med-${m.id}`,
         name: m.name,
         dosage: m.dosage || '',
+        medicalArea: formatMedArea(m.doctor?.specialty),
         instructions: m.instructions || (m.doctor?.full_name ? `Prescrito por ${m.doctor.full_name}` : ''),
         time: m.schedules?.[0]?.scheduled_time?.slice(0, 5) || null,
       });
@@ -121,6 +146,7 @@ export default function PatientMobileHome({
         id: `gmrx-${rx.id || idx}`,
         name,
         dosage: rx.dosage || '',
+        medicalArea: 'Medicina General',
         instructions: [rx.frequency, rx.duration, rx.indication].filter(Boolean).join(' · '),
         time: null,
       });
@@ -330,11 +356,14 @@ export default function PatientMobileHome({
 
   const statusMeta =
     patient?.clinical_status === 'critical'
-      ? { label: 'Seguimiento prioritario', bg: 'rgba(254, 226, 226, 0.25)', color: '#FEF2F2' }
+      ? { label: 'Seguimiento prioritario', bg: 'rgba(239, 68, 68, 0.1)', color: '#B91C1C' }
       : patient?.clinical_status === 'observation'
-        ? { label: 'En observación', bg: 'rgba(254, 243, 199, 0.24)', color: '#FEF3C7' }
-        : { label: 'Estado estable', bg: 'rgba(204, 251, 241, 0.22)', color: '#CCFBF1' };
+        ? { label: 'En observación', bg: 'rgba(245, 158, 11, 0.14)', color: '#B45309' }
+        : { label: 'Estado estable', bg: 'rgba(13, 148, 136, 0.12)', color: '#0F766E' };
 
+  const ageYears = calcAgeYears(patient?.date_of_birth);
+  const displayWeight = vitals?.weight_kg ?? nutrition?.weight_kg ?? null;
+  const displayHeight = vitals?.height_cm ?? null;
   const assignedAreas = Array.isArray(patient?.assigned_areas) ? patient.assigned_areas : [];
   const nextApptDate = nextAppointment ? formatShortDate(nextAppointment.scheduled_at) : null;
   const latestReport = reports[0] || null;
@@ -429,79 +458,85 @@ export default function PatientMobileHome({
         </div>
       </header>
 
-      {/* 2. TARJETA HERO DE BIENESTAR CLÍNICO (SINCRONIZADA AL EXPEDIENTE REAL) */}
+      {/* 2. FICHA DE DATOS DEL PACIENTE (BLANCO LIMPIO ESTILO HIGEA) */}
       <section
         className="pm-stagger pm-stagger-2"
         style={{
           position: 'relative',
           overflow: 'hidden',
-          borderRadius: '24px',
-          padding: '1.25rem',
-          background: 'linear-gradient(140deg, #064E4A 0%, #0D9488 58%, #14B8A6 100%)',
-          color: '#FFFFFF',
-          boxShadow: '0 22px 44px -18px rgba(13, 148, 136, 0.58)',
+          borderRadius: '22px',
+          padding: '1.1rem 1.15rem',
+          backgroundColor: '#FFFFFF',
+          border: '1px solid rgba(13, 148, 136, 0.18)',
+          boxShadow: '0 14px 34px -20px rgba(15, 23, 42, 0.22)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.8rem',
         }}
       >
         <div
           aria-hidden="true"
           style={{
             position: 'absolute',
-            top: '-38px',
-            right: '-30px',
-            width: '150px',
-            height: '150px',
-            borderRadius: '999px',
-            background: 'radial-gradient(circle, rgba(255,255,255,0.22) 0%, transparent 70%)',
-            pointerEvents: 'none',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '3.5px',
+            background: 'linear-gradient(90deg, #0D9488 0%, #14B8A6 65%, #5EEAD4 100%)',
           }}
         />
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.9rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.3rem',
-                fontSize: '0.68rem',
-                fontWeight: 700,
-                padding: '0.2rem 0.6rem',
-                borderRadius: '999px',
-                backgroundColor: statusMeta.bg,
-                color: statusMeta.color,
-              }}
-            >
-              <ShieldCheck size={12} /> {statusMeta.label}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+              <span className="higea-tabular" style={{ fontSize: '0.68rem', fontWeight: 700, color: '#0D9488', letterSpacing: '0.06em' }}>
+                {patient?.medical_record_number || 'EXPEDIENTE HIGEA'}
+              </span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.24rem',
+                  fontSize: '0.66rem',
+                  fontWeight: 700,
+                  padding: '0.14rem 0.52rem',
+                  borderRadius: '999px',
+                  backgroundColor: statusMeta.bg,
+                  color: statusMeta.color,
+                }}
+              >
+                <ShieldCheck size={11} /> {statusMeta.label}
+              </span>
+            </div>
 
             <h2
               style={{
-                margin: '0.55rem 0 0.25rem',
+                margin: '0.32rem 0 0',
                 fontFamily: 'var(--font-display)',
-                fontSize: '1.14rem',
+                fontSize: '1.08rem',
                 fontWeight: 700,
+                color: '#0F172A',
                 lineHeight: 1.25,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
-              Tu expediente en vivo
+              {user?.full_name || 'Paciente Higea'}
             </h2>
-            <p style={{ margin: 0, fontSize: '0.76rem', color: 'rgba(240, 253, 250, 0.88)', lineHeight: 1.45 }}>
-              {patient?.medical_record_number ? `Exp. ${patient.medical_record_number}` : 'Sincronizando...'}
-              {patient?.blood_type ? ` · Sangre ${patient.blood_type}` : ''}
-            </p>
           </div>
 
-          {/* Anillo animado calculado desde datos reales */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem', flexShrink: 0 }}>
-            <div style={{ position: 'relative', width: '70px', height: '70px' }}>
-              <svg width="70" height="70" viewBox="0 0 70 70" style={{ transform: 'rotate(-90deg)' }}>
-                <circle cx="35" cy="35" r={ringRadius} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="6" />
+          {/* Anillo compacto de progreso en tonos Higea */}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.12rem', flexShrink: 0 }}>
+            <div style={{ position: 'relative', width: '56px', height: '56px' }}>
+              <svg width="56" height="56" viewBox="0 0 70 70" style={{ transform: 'rotate(-90deg)' }}>
+                <circle cx="35" cy="35" r={ringRadius} fill="none" stroke="rgba(13, 148, 136, 0.14)" strokeWidth="6" />
                 <circle
                   cx="35"
                   cy="35"
                   r={ringRadius}
                   fill="none"
-                  stroke="#FFFFFF"
+                  stroke="#0D9488"
                   strokeWidth="6"
                   strokeLinecap="round"
                   strokeDasharray={ringCircumference}
@@ -517,28 +552,65 @@ export default function PatientMobileHome({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontWeight: 700,
-                  fontSize: '0.88rem',
+                  fontWeight: 800,
+                  fontSize: '0.78rem',
+                  color: '#0F766E',
                 }}
               >
                 {ringValue}%
               </div>
             </div>
-            <span style={{ fontSize: '0.62rem', fontWeight: 600, color: 'rgba(240,253,250,0.9)' }}>
-              {ringCaption}
-            </span>
+            <span style={{ fontSize: '0.6rem', fontWeight: 600, color: '#64748B' }}>{ringCaption}</span>
           </div>
         </div>
 
+        {/* Datos personales y antropometría base */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.45rem' }}>
+          <div style={{ padding: '0.48rem 0.58rem', borderRadius: '12px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.06)' }}>
+            <div style={{ fontSize: '0.6rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase' }}>Cédula</div>
+            <div className="higea-tabular" style={{ fontSize: '0.74rem', fontWeight: 700, color: '#0F172A', marginTop: '0.1rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {user?.cedula || '—'}
+            </div>
+          </div>
+          <div style={{ padding: '0.48rem 0.58rem', borderRadius: '12px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.06)' }}>
+            <div style={{ fontSize: '0.6rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase' }}>Edad · Sangre</div>
+            <div className="higea-tabular" style={{ fontSize: '0.74rem', fontWeight: 700, color: '#0F172A', marginTop: '0.1rem' }}>
+              {ageYears != null ? `${ageYears}a` : '—'} · {patient?.blood_type || 'N/D'}
+            </div>
+          </div>
+          <div style={{ padding: '0.48rem 0.58rem', borderRadius: '12px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.06)' }}>
+            <div style={{ fontSize: '0.6rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase' }}>Peso · Estatura</div>
+            <div className="higea-tabular" style={{ fontSize: '0.74rem', fontWeight: 700, color: '#0F172A', marginTop: '0.1rem' }}>
+              {displayWeight ? `${displayWeight}kg` : '—'} {displayHeight ? `· ${displayHeight}cm` : ''}
+            </div>
+          </div>
+        </div>
+
+        {/* Alergias / Condiciones crónicas reales si existen */}
+        {(patient?.allergies || patient?.chronic_conditions) && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            {patient?.allergies && (
+              <div style={{ padding: '0.44rem 0.65rem', borderRadius: '10px', backgroundColor: '#FEF2F2', border: '1px solid rgba(239, 68, 68, 0.18)', fontSize: '0.72rem', color: '#991B1B', lineHeight: 1.38 }}>
+                <strong>Alergias:</strong> {patient.allergies}
+              </div>
+            )}
+            {patient?.chronic_conditions && (
+              <div style={{ padding: '0.44rem 0.65rem', borderRadius: '10px', backgroundColor: '#FFFBEB', border: '1px solid rgba(245, 158, 11, 0.22)', fontSize: '0.72rem', color: '#92400E', lineHeight: 1.38 }}>
+                <strong>Condiciones:</strong> {patient.chronic_conditions}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Áreas activas del paciente */}
         {assignedAreas.length > 0 && (
           <div
             data-no-tab-swipe="true"
             style={{
               display: 'flex',
-              gap: '0.38rem',
+              gap: '0.36rem',
               overflowX: 'auto',
-              marginTop: '0.85rem',
-              paddingBottom: '0.1rem',
+              paddingBottom: '0.05rem',
               scrollbarWidth: 'none',
             }}
           >
@@ -547,13 +619,13 @@ export default function PatientMobileHome({
                 key={area}
                 style={{
                   flexShrink: 0,
-                  fontSize: '0.67rem',
+                  fontSize: '0.66rem',
                   fontWeight: 600,
-                  padding: '0.2rem 0.58rem',
+                  padding: '0.18rem 0.56rem',
                   borderRadius: '999px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.16)',
-                  border: '1px solid rgba(255, 255, 255, 0.24)',
-                  color: '#FFFFFF',
+                  backgroundColor: '#F0FDFA',
+                  border: '1px solid rgba(13, 148, 136, 0.22)',
+                  color: '#0F766E',
                 }}
               >
                 {area}
@@ -562,6 +634,67 @@ export default function PatientMobileHome({
           </div>
         )}
       </section>
+
+      {/* ACCESOS RÁPIDOS DE INNOVACIÓN: ESCÁNER IA + TARJETA ICE QR */}
+      <div className="pm-stagger pm-stagger-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.55rem' }}>
+        <button
+          type="button"
+          onClick={() => setScannerMode('meal')}
+          className="pm-tap-card"
+          style={{
+            border: '1px solid rgba(13, 148, 136, 0.22)',
+            backgroundColor: '#FFFFFF',
+            borderRadius: '18px',
+            padding: '0.72rem 0.78rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.55rem',
+            cursor: 'pointer',
+            textAlign: 'left',
+            boxShadow: '0 8px 20px -14px rgba(15, 23, 42, 0.22)',
+          }}
+        >
+          <div style={{ width: '34px', height: '34px', borderRadius: '11px', backgroundColor: '#F0FDFA', color: '#0D9488', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <Camera size={16} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#0F172A' }}>Escáner IA</div>
+            <div style={{ fontSize: '0.64rem', color: '#64748B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Comidas y meds</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowEmergencyModal(true)}
+          className="pm-tap-card"
+          style={{
+            border: '1px solid rgba(220, 38, 38, 0.24)',
+            backgroundColor: '#FFFFFF',
+            borderRadius: '18px',
+            padding: '0.72rem 0.78rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.55rem',
+            cursor: 'pointer',
+            textAlign: 'left',
+            boxShadow: '0 8px 20px -14px rgba(220, 38, 38, 0.22)',
+          }}
+        >
+          <div style={{ width: '34px', height: '34px', borderRadius: '11px', backgroundColor: '#FEF2F2', color: '#DC2626', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <QrCode size={16} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#0F172A' }}>Tarjeta ICE</div>
+            <div style={{ fontSize: '0.64rem', color: '#DC2626', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>QR de emergencia</div>
+          </div>
+        </button>
+      </div>
+
+      {/* CHECK-IN DIARIO DE ADHERENCIA Y SÍNTOMAS CONECTADO A DOCTORES */}
+      <PatientDailyCheckinCard
+        takenMedIds={takenMedIds}
+        totalMeds={unifiedMedications.length}
+      />
 
       {/* 3. PRÓXIMA CITA DESTACADA (DESDE AGENDA DE DOCTORES) */}
       <section className="pm-stagger pm-stagger-3">
@@ -822,6 +955,9 @@ export default function PatientMobileHome({
                     {taken ? <Check size={16} strokeWidth={2.6} /> : <Pill size={15} />}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: '0.62rem', fontWeight: 700, color: '#0D9488', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      {med.medicalArea}
+                    </div>
                     <div
                       style={{
                         fontSize: '0.84rem',
@@ -946,6 +1082,16 @@ export default function PatientMobileHome({
           </div>
           <ChevronRight size={17} color="#94A3B8" />
         </section>
+      )}
+      {scannerMode && (
+        <PatientMobileCameraScanner
+          initialMode={scannerMode}
+          onClose={() => setScannerMode(null)}
+        />
+      )}
+
+      {showEmergencyModal && (
+        <PatientEmergencyCardModal onClose={() => setShowEmergencyModal(false)} />
       )}
     </div>
   );

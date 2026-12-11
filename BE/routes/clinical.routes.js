@@ -3,12 +3,14 @@
 const express = require('express');
 const router = express.Router();
 const clinicalController = require('../controllers/clinical.controller');
+const patientController = require('../controllers/patient.controller');
 const { authenticateJWT } = require('../middlewares/auth.middleware');
 const { authorizeRoles } = require('../middlewares/role.middleware');
 const { validateBody, validateIdParam } = require('../middlewares/validate.middleware');
 
 router.use(authenticateJWT, authorizeRoles('doctor', 'admin'));
 
+router.get('/patient-alerts', patientController.getDoctorPatientAlerts);
 router.get('/doctors', clinicalController.listClinicDoctors);
 router.get('/patients', clinicalController.getMyPatients);
 router.get('/patients/lookup', clinicalController.lookupRegisteredPatients);

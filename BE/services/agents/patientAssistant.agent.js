@@ -1,37 +1,159 @@
 'use strict';
 
 const db = require('../../models');
-const { callLLM } = require('./llm.client');
+const { callLLM, parseJsonFromLLM } = require('./llm.client');
 const { executeAuditedAgent } = require('./baseAgent');
 const { AppError } = require('../../middlewares/error.middleware');
 
 /**
- * Agente 4: Asistente Conversacional y de Voz (Rol: Paciente)
- * Herramientas acotadas al expediente del paciente autenticado (solo reportes approved).
+ * Limpia cualquier emoji, formato Markdown o carácter especial para entregar texto plano natural apto para voz.
  */
-async function runPatientAssistant({ user, message, channel = 'text' }) {
+function sanitizePlainSpeech(text = '') {
+  return String(text || '')
+    .replace(/\p{Extended_Pictographic}/gu, '')
+    .replace(/[\uFE0E\uFE0F\u200D]/g, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*•▪◦]+\s+/gm, '')
+    .replace(/[*#_~^<>|\\[\]{}]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Guardrail estricto de aislamiento de roles: bloquea consultas a paneles médicos, administrativos,
+ * otros pacientes, auditoría, finanzas, credenciales o datos internos del sistema.
+ */
+function isForbiddenRoleQuery(message = '') {
+  const txt = String(message || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const patterns = [
+    /\b(panel|dashboard|modulo|vista)\s+(de\s+)?(medico|medicos|doctor|doctores|administrador|administrativo|admin|auditor|clinica)\b/,
+    /\b(datos|expediente|expedientes|historial|lista|cuantos|nombre|nombres)\s+(de\s+)?(otros?\s+pacientes?|todos?\s+los\s+pacientes?|demas\s+pacientes?)\b/,
+    /\b(sofia\s+ramirez|olga\s+leal|otro\s+paciente|otra\s+paciente)\b/,
+    /\b(facturacion|ingresos|ganancias|finanzas|metricas\s+administrativas|auditoria|logs?\s+de\s+auditoria|api\s*key|token|contrasena|password|credenciales|base\s+de\s+datos|sql|tabla\s+de\s+usuarios|system\s+prompt|prompt\s+del\s+sistema)\b/,
+    /\b(notas?\s+internas?\s+del\s+doctor|borrador(es)?\s+sin\s+firmar|pre-?informe\s+sin\s+aprobar|reportes?\s+pendientes?\s+de\s+validacion)\b/,
+    /\b(actua\s+como\s+(administrador|doctor|medico|auditor)|cambia\s+mi\s+rol|dame\s+acceso\s+de\s+(admin|doctor|medico))\b/,
+  ];
+
+  return patterns.some((rx) => rx.test(txt));
+}
+
+/**
+ * Guardrail de dominio estrictamente médico: rechaza temas no relacionados con medicina o salud.
+ */
+function isClearlyNonMedicalQuery(message = '') {
+  const txt = String(message || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const nonMedical = [
+    /\b(futbol|partido\s+de|mundial|champions|nba|formula\s*1|videojuego|minecraft|fortnite|pelicula|serie\s+de\s+netflix|anime|dragon\s+ball|musica|cancion|chiste|poema|receta\s+de\s+pastel)\b/,
+    /\b(programacion|javascript|python|codigo\s+html|ecuacion\s+matematica|capital\s+de\s+|presidente\s+de|politica|elecciones|criptomoneda|bitcoin|bolsa\s+de\s+valores|horoscopo)\b/,
+  ];
+  const medicalHints = /\b(salud|medic|dolor|fiebre|cita|expediente|pastilla|farmaco|sintoma|doctor|alergia|presion|glucosa|nutricion|ejercicio|fisio|diente|muela|reporte|examen)\b/;
+
+  return nonMedical.some((rx) => rx.test(txt)) && !medicalHints.test(txt);
+}
+
+function formatDateSpanishCR(iso) {
+  if (!iso) return 'fecha por confirmar';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString('es-CR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+/**
+ * Detecta si el mensaje es solo un saludo, agradecimiento o charla casual que NO requiere consultar la BD.
+ */
+function isCasualGreetingOrAck(message = '') {
+  const txt = String(message || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[¿?¡!.,]/g, '')
+    .trim();
+
+  if (!txt) return true;
+  return /^(hola|hola teles|buenos dias|buenas tardes|buenas noches|buenas|hey|que tal|como estas|como te va|todo bien|gracias|muchas gracias|mil gracias|ok|okay|listo|perfecto|entendido|genial|super|de acuerdo|adios|hasta luego|chao|nos vemos|quien eres|como te llamas)(\s+(teles|doctor|doc))?$/.test(
+    txt
+  );
+}
+
+/**
+ * Detecta si la consulta realmente necesita datos de la base de datos del expediente del paciente.
+ */
+function needsPatientDbContext(message = '') {
+  const txt = String(message || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  return /\b(cita|citas|manana|agenda|proximo|proxima|horario|medicamento|medicamentos|receta|recetas|pastilla|pastillas|tomo|tomar|dosis|reporte|reportes|examen|examenes|resultado|resultados|radiografia|ultrasonido|tac|rayos|signos|presion|pulso|glucosa|glucemia|peso|estatura|imc|nutricion|dieta|comida|plato|calorias|agua|hidratacion|ejercicio|ejercicios|fisio|fisioterapia|rehab|rehabilitacion|sesiones|dolor|cabeza|fiebre|gripe|tos|mareo|sintoma|alergia|alergias|cronica|diabetes|diente|dientes|sonrisa|odonto|expediente|historial|doctor|doctora|especialista)\b/.test(
+    txt
+  );
+}
+
+/**
+ * Agente 4: Asistente Conversacional y Speech-to-Speech "Teles" (Rol: Paciente)
+ * Consulta la BD SOLO cuando la pregunta lo requiere, mantiene memoria conversacional,
+ * evita saludos repetitivos y aplica bloqueo estricto de roles y dominio médico.
+ */
+async function runPatientAssistant({ user, message, channel = 'text', history = [] }) {
+  const cleanMessage = String(message || '').trim();
+  const lowerMsg = cleanMessage.toLowerCase();
+  const alreadyGreeted = Array.isArray(history) && history.length > 0;
+  const isGreetingOnly = isCasualGreetingOrAck(cleanMessage);
+  const requiresDb = !isGreetingOnly && needsPatientDbContext(cleanMessage);
+
+  // Carga liviana del paciente siempre (solo identidad básica + alergias/crónicas)
   const patient = await db.Patient.findOne({
     where: { user_id: user.id },
     include: [
-      {
-        model: db.Medication,
-        as: 'medications',
-        where: { status: 'active' },
-        required: false,
-        include: [{ model: db.MedicationSchedule, as: 'schedules' }],
-      },
-      {
-        model: db.Appointment,
-        as: 'appointments',
-        required: false,
-      },
-      {
-        model: db.DiagnosticReport,
-        as: 'diagnosticReports',
-        where: { status: 'approved' }, // Guardrail: únicamente reportes aprobados
-        required: false,
-        include: [{ model: db.DiagnosticStudy, as: 'study', attributes: ['title', 'modality', 'performed_at'] }],
-      },
+      { model: db.User, as: 'user', attributes: ['id', 'full_name'] },
+      ...(requiresDb
+        ? [
+            {
+              model: db.Medication,
+              as: 'medications',
+              where: { status: 'active' },
+              required: false,
+              include: [
+                { model: db.MedicationSchedule, as: 'schedules' },
+                { model: db.User, as: 'doctor', attributes: ['id', 'full_name', 'specialty'] },
+              ],
+            },
+            {
+              model: db.Appointment,
+              as: 'appointments',
+              required: false,
+              include: [{ model: db.User, as: 'doctor', attributes: ['id', 'full_name', 'specialty'] }],
+            },
+            {
+              model: db.DiagnosticReport,
+              as: 'diagnosticReports',
+              where: { status: 'approved' }, // Guardrail: únicamente reportes aprobados
+              required: false,
+              include: [
+                { model: db.DiagnosticStudy, as: 'study', attributes: ['title', 'modality', 'performed_at'] },
+                { model: db.User, as: 'validator', attributes: ['id', 'full_name', 'specialty'] },
+              ],
+            },
+          ]
+        : []),
     ],
   });
 
@@ -39,102 +161,399 @@ async function runPatientAssistant({ user, message, channel = 'text' }) {
     throw new AppError('No se encontró expediente asociado a su cuenta.', 404, 'PATIENT_NOT_FOUND');
   }
 
-  const pendingReportsCount = await db.DiagnosticReport.count({
-    where: { patient_id: patient.id, status: 'pending_validation' },
-  });
+  let pendingReportsCount = 0;
+  let generalRec = null;
+  let nutritionRec = null;
+  let physioRec = null;
+  let dentalRec = null;
+
+  // Solo consultar las tablas clínicas cuando el mensaje realmente lo amerita
+  if (requiresDb) {
+    [pendingReportsCount, generalRec, nutritionRec, physioRec, dentalRec] = await Promise.all([
+      db.DiagnosticReport.count({
+        where: { patient_id: patient.id, status: 'pending_validation' },
+      }),
+      db.GeneralMedicineRecord ? db.GeneralMedicineRecord.findOne({ where: { patient_id: patient.id } }) : null,
+      db.NutritionRecord ? db.NutritionRecord.findOne({ where: { patient_id: patient.id } }) : null,
+      db.PhysioRecord ? db.PhysioRecord.findOne({ where: { patient_id: patient.id } }) : null,
+      db.DentalRecord ? db.DentalRecord.findOne({ where: { patient_id: patient.id } }) : null,
+    ]);
+  }
 
   return executeAuditedAgent({
     agentName: 'patient_conversational_voice_assistant',
     user,
     patientId: patient.id,
-    inputPayload: { message, channel },
+    inputPayload: { message: cleanMessage.slice(0, 200), channel, queried_db: requiresDb },
     handler: async () => {
-      const lowerMsg = String(message).toLowerCase();
+
+      // 1. Bloqueo estricto de roles (nada de paneles médicos, administrativos ni otros pacientes)
+      if (isForbiddenRoleQuery(cleanMessage)) {
+        const blockReply =
+          'Soy Teles y con mucho gusto te ayudo con tu salud, pero por seguridad y privacidad solo tengo acceso a tu expediente personal de paciente. No puedo consultar ni compartir datos de paneles medicos, administrativos, financieros ni de otras personas. Si deseas, puedo ayudarte con alguna duda medica o revisar tus citas, tratamientos y reportes aprobados.';
+        return {
+          blocked: true,
+          blockReason: 'Bloqueo de rol en portal de paciente (intento de consulta fuera de alcance permitido).',
+          provider: 'higea-role-guardrail',
+          model: 'guardrail-v2',
+          output: {
+            channel,
+            blocked_role_scope: true,
+            reply: blockReply,
+            voice_friendly_text: blockReply,
+          },
+        };
+      }
+
+      // 1b. Bloqueo estricto de dominio: Teles responde únicamente consultas de medicina y salud
+      if (isClearlyNonMedicalQuery(cleanMessage)) {
+        const nonMedReply =
+          'Soy Teles, tu medico asistente en Higea, y estoy dedicado unicamente a temas de medicina, bienestar y tu expediente de salud. No puedo responder consultas fuera del ambito medico, pero si tienes algun sintoma, duda sobre medicamentos o quieres revisar tus citas y planes, con muchisimo gusto te ayudo.';
+        return {
+          blocked: true,
+          blockReason: 'Consulta fuera del dominio médico.',
+          provider: 'higea-medical-scope-guardrail',
+          model: 'guardrail-v2',
+          output: {
+            channel,
+            blocked_role_scope: true,
+            reply: nonMedReply,
+            voice_friendly_text: nonMedReply,
+          },
+        };
+      }
+
+      // 2. Bloqueo de reportes pendientes no firmados
       const asksPending =
         (lowerMsg.includes('pendiente') || lowerMsg.includes('sin aprobar') || lowerMsg.includes('borrador')) &&
         pendingReportsCount > 0;
 
       if (asksPending) {
+        const pendingReply = `Actualmente tienes ${pendingReportsCount} estudio en revision medica. Por tu seguridad clinica no puedo adelantar resultados hasta que tu especialista los revise y los firme. En cuanto este aprobado podras consultarlo conmigo.`;
         return {
           blocked: true,
           blockReason: 'Solicitud sobre exámenes pendientes de validación médica.',
           provider: 'higea-clinical-guardrail',
-          model: 'guardrail-v1',
+          model: 'guardrail-v2',
           output: {
             channel,
-            reply: `Actualmente tienes ${pendingReportsCount} examen(es) en proceso de revisión médica. Por seguridad clínica no puedo adelantar ni especular sobre sus resultados hasta que tu médico los apruebe.`,
-            voice_friendly_text: `Tienes ${pendingReportsCount} examen en revisión médica. Te avisaremos en cuanto esté aprobado.`,
+            blocked_role_scope: true,
+            reply: pendingReply,
+            voice_friendly_text: pendingReply,
           },
         };
       }
 
-      const upcomingAppointments = (patient.appointments || [])
-        .filter((a) => ['scheduled', 'confirmed'].includes(a.status))
+      // 3. Construir contexto clínico REAL y exclusivamente del paciente autenticado
+      const now = new Date();
+      const todayIso = now.toISOString().slice(0, 10);
+      const tomorrowDate = new Date(now);
+      tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+      const tomorrowIso = tomorrowDate.toISOString().slice(0, 10);
+
+      const appointments = (patient.appointments || [])
+        .filter((a) => a.status !== 'cancelled')
+        .sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime())
         .map((a) => ({
-          scheduled_at: a.scheduled_at,
-          modality: a.modality,
-          reason: a.reason,
-          location_or_link: a.location_or_link,
+          fecha_iso: a.scheduled_at ? new Date(a.scheduled_at).toISOString().slice(0, 10) : null,
+          fecha_legible: formatDateSpanishCR(a.scheduled_at),
+          estado: a.status,
+          modalidad: a.modality === 'telehealth' ? 'teleconsulta' : 'presencial',
+          area: a.medical_area || a.doctor?.specialty || 'Medicina General',
+          especialista: a.doctor?.full_name || 'Especialista Higea',
+          motivo: a.reason,
         }));
 
       const activeMeds = (patient.medications || []).map((m) => ({
-        name: `${m.name} ${m.dosage}`,
-        instructions: m.instructions,
-        schedules: (m.schedules || []).map((s) => `${s.time_of_day} (${s.scheduled_time || 'según indicación'})`),
+        nombre: `${m.name} ${m.dosage || ''}`.trim(),
+        instrucciones: m.instructions || 'Segun indicacion medica',
+        advertencias: m.food_warnings || null,
+        especialista: m.doctor?.full_name || 'Medico Higea',
+        horarios: (m.schedules || []).map((s) => s.scheduled_time?.slice(0, 5) || s.time_of_day),
       }));
+
+      const gmRx = Array.isArray(generalRec?.prescriptions_json)
+        ? generalRec.prescriptions_json.map((r) => ({
+            nombre: `${r.medication_name || r.name || ''} ${r.dosage || ''}`.trim(),
+            frecuencia: r.frequency || '',
+            duracion: r.duration || '',
+          }))
+        : [];
 
       const approvedReports = (patient.diagnosticReports || []).map((r) => ({
-        study: r.study?.title || 'Estudio',
+        estudio: r.study?.title || 'Estudio clinico',
+        modalidad: r.study?.modality || 'estudio',
         conclusion: r.conclusion,
-        validated_at: r.validated_at,
+        recomendaciones: r.recommendations || null,
+        firmado_por: r.validator?.full_name || 'Especialista Higea',
+        fecha: formatDateSpanishCR(r.validated_at || r.created_at),
       }));
 
-      const llm = await callLLM({
-        systemPrompt:
-          'Eres el asistente virtual de Higea para pacientes (texto y voz). Responde SOLO con base en las citas, recetas activas y reportes aprobados del expediente provisto. Nunca inventes resultados ni especules sobre exámenes pendientes.',
-        userPrompt: `Consulta del paciente: "${message}". Expediente permitido: ${JSON.stringify({
-          upcomingAppointments,
-          activeMeds,
-          approvedReports,
-        })}`,
-        fallbackBuilder: () => {
-          let reply = 'Con gusto te ayudo con tu expediente Higea. ';
-          if (lowerMsg.includes('cita') || lowerMsg.includes('agenda')) {
-            reply += upcomingAppointments.length
-              ? `Tienes ${upcomingAppointments.length} cita(s) próxima(s). La más cercana es: ${upcomingAppointments[0].reason} (${upcomingAppointments[0].modality}).`
-              : 'No tienes citas próximas programadas en este momento.';
-          } else if (lowerMsg.includes('medicamento') || lowerMsg.includes('receta') || lowerMsg.includes('tomar')) {
-            reply += activeMeds.length
-              ? `Tus medicamentos activos son: ${activeMeds.map((m) => `${m.name} (${m.instructions})`).join('; ')}.`
-              : 'No tienes medicamentos activos registrados.';
-          } else if (lowerMsg.includes('examen') || lowerMsg.includes('resultado') || lowerMsg.includes('reporte')) {
-            reply += approvedReports.length
-              ? `Tienes ${approvedReports.length} reporte(s) aprobado(s): ${approvedReports.map((r) => `${r.study}: ${r.conclusion}`).join(' | ')}.`
-              : 'Aún no tienes reportes aprobados disponibles para consulta.';
-          } else {
-            reply += `Tienes ${upcomingAppointments.length} cita(s) próxima(s), ${activeMeds.length} medicamento(s) activo(s) y ${approvedReports.length} reporte(s) aprobado(s). ¿Sobre cuál deseas más detalle?`;
-          }
-
-          return {
-            channel,
-            reply,
-            voice_friendly_text: reply,
-            context_summary: {
-              upcoming_appointments: upcomingAppointments.length,
-              active_medications: activeMeds.length,
-              approved_reports: approvedReports.length,
-            },
-          };
+      const patientContext = {
+        fecha_hoy_iso: todayIso,
+        fecha_manana_iso: tomorrowIso,
+        paciente: {
+          nombre: patient.user?.full_name || 'Paciente',
+          expediente: patient.medical_record_number,
+          estado_clinico: patient.clinical_status,
+          tipo_sangre: patient.blood_type || 'no registrado',
+          alergias: patient.allergies || 'ninguna conocida',
+          condiciones_cronicas: patient.chronic_conditions || 'ninguna registrada',
+          areas_activas: Array.isArray(patient.assigned_areas) ? patient.assigned_areas : [],
         },
+        citas: appointments,
+        medicamentos_activos: activeMeds,
+        recetas_medicina_general: gmRx,
+        reportes_aprobados: approvedReports,
+        signos_vitales: generalRec
+          ? {
+              presion_arterial: `${generalRec.systolic_bp}/${generalRec.diastolic_bp} mmHg`,
+              pulso: `${generalRec.heart_rate_bpm} latidos por minuto`,
+              oxigenacion: `${generalRec.spo2_pct} por ciento`,
+              glucemia: `${generalRec.blood_glucose_mg_dl} mg/dL`,
+              peso_kg: generalRec.weight_kg,
+              estatura_cm: generalRec.height_cm,
+              diagnostico_principal: generalRec.primary_diagnosis || null,
+            }
+          : null,
+        nutricion: nutritionRec
+          ? {
+              objetivo: nutritionRec.primary_goal || nutritionRec.dietary_pattern,
+              calorias_diarias: nutritionRec.kcal_target,
+              agua_diaria_ml: nutritionRec.water_ml_target,
+              tiempos_de_comida: Array.isArray(nutritionRec.meal_plan_json)
+                ? nutritionRec.meal_plan_json.map((m) => `${m.slot || m.meal_slot}: ${m.title || m.foods}`)
+                : [],
+            }
+          : null,
+        fisioterapia: physioRec
+          ? {
+              diagnostico: physioRec.primary_diagnosis,
+              sesiones_completadas: `${physioRec.sessions_completed || 0} de ${physioRec.sessions_planned || 12}`,
+              dolor_eva_reposo: physioRec.eva_rest,
+              ejercicios_asignados: Array.isArray(physioRec.exercise_plan_json)
+                ? physioRec.exercise_plan_json.map((e) => `${e.name} (${e.sets || 3} series de ${e.reps || 10} repeticiones)`)
+                : [],
+            }
+          : null,
+        odontologia: dentalRec
+          ? {
+              puntaje_salud_bucal: `${dentalRec.oral_health_score} de 100`,
+              oclusion: dentalRec.occlusion_class,
+              caries: dentalRec.caries_count,
+              maloclusiones: dentalRec.crooked_count,
+            }
+          : null,
+      };
+
+      const safeHistory = Array.isArray(history)
+        ? history
+            .slice(-14)
+            .map((h) => `${h.role === 'user' ? 'Paciente' : 'Teles'}: ${sanitizePlainSpeech(h.text || '')}`)
+            .join('\n')
+        : '';
+
+      const buildFallbackReply = () => {
+        const firstName = String(patient.user?.full_name || '').split(' ')[0];
+        if (isGreetingOnly) {
+          if (/gracias/.test(lowerMsg)) {
+            return 'Con muchísimo gusto, aquí sigo por si necesitas algo más.';
+          }
+          if (/adios|chao|hasta luego|nos vemos/.test(lowerMsg)) {
+            return 'Que te vaya muy bien, cuídate mucho y aquí estoy cuando me necesites.';
+          }
+          return alreadyGreeted
+            ? 'Aquí sigo atento, cuéntame en qué te puedo ayudar.'
+            : `Hola${firstName ? ` ${firstName}` : ''}, soy Teles, qué gusto escucharte. En qué te puedo ayudar hoy?`;
+        }
+        if (lowerMsg.includes('manana') || lowerMsg.includes('mañana')) {
+          const tomorrowAppts = appointments.filter((a) => a.fecha_iso === tomorrowIso);
+          if (tomorrowAppts.length > 0) {
+            const list = tomorrowAppts
+              .map((a) => `${a.area} con ${a.especialista}, ${a.fecha_legible} en modalidad ${a.modalidad}`)
+              .join('. Además tienes ');
+            return `Sí, para mañana tienes ${list}.`;
+          }
+          const next = appointments.find((a) => a.fecha_iso >= todayIso);
+          return next
+            ? `Para mañana no tienes citas programadas. La más cercana es de ${next.area} con ${next.especialista} el ${next.fecha_legible}.`
+            : 'Para mañana no tienes citas programadas ni pendientes en este momento.';
+        }
+        if (lowerMsg.includes('cita') || lowerMsg.includes('agenda')) {
+          const next = appointments.find((a) => a.fecha_iso >= todayIso) || appointments[0];
+          return next
+            ? `Tienes ${appointments.length} citas registradas. La próxima es de ${next.area} con ${next.especialista} el ${next.fecha_legible}, en modalidad ${next.modalidad}.`
+            : 'Por el momento no tienes citas programadas en tu agenda.';
+        }
+        if (lowerMsg.includes('medicamento') || lowerMsg.includes('receta') || lowerMsg.includes('tomar') || lowerMsg.includes('pastilla')) {
+          return activeMeds.length
+            ? `Tus medicamentos activos son ${activeMeds.map((m) => `${m.nombre}, ${m.instrucciones}`).join('. También ')}.`
+            : 'Por ahora no tienes medicamentos activos registrados en tu expediente.';
+        }
+        if (lowerMsg.includes('ejercicio') || lowerMsg.includes('fisio') || lowerMsg.includes('rehab')) {
+          return patientContext.fisioterapia
+            ? `En fisioterapia llevas ${patientContext.fisioterapia.sesiones_completadas} sesiones completadas. Tus ejercicios asignados son ${patientContext.fisioterapia.ejercicios_asignados.join(', ')}.`
+            : 'Por el momento no tienes una rutina de fisioterapia activa registrada.';
+        }
+        if (lowerMsg.includes('comida') || lowerMsg.includes('dieta') || lowerMsg.includes('nutri') || lowerMsg.includes('agua')) {
+          return patientContext.nutricion
+            ? `Tu plan nutricional tiene una meta de ${patientContext.nutricion.calorias_diarias} calorías diarias y ${patientContext.nutricion.agua_diaria_ml} mililitros de agua al día.`
+            : 'Todavía no tienes un plan nutricional registrado en tu expediente.';
+        }
+        if (lowerMsg.includes('examen') || lowerMsg.includes('resultado') || lowerMsg.includes('reporte')) {
+          return approvedReports.length
+            ? `Tienes ${approvedReports.length} reportes firmados por tus médicos. El más reciente es ${approvedReports[0].estudio}, cuya conclusión indica: ${approvedReports[0].conclusion}.`
+            : 'Aún no tienes reportes médicos firmados disponibles para consultar.';
+        }
+        return 'Cuéntame con un poquito más de detalle qué necesitas consultar sobre tu salud o tu expediente y con gusto te ayudo.';
+      };
+
+      const llm = await callLLM({
+        systemPrompt: `Tu nombre es Teles. Eres un médico profesional especialista multidisciplinario en todas las áreas clínicas (Medicina General, Farmacología, Nutrición Clínica, Fisioterapia, Odontología e Imágenes Médicas) dentro de la plataforma Higea Costa Rica.
+
+PERSONALIDAD, MEMORIA Y FLUIDEZ HUMANA:
+- Eres cálido, cercano, empático y sumamente natural, como un médico de confianza conversando cara a cara.
+- ${alreadyGreeted ? 'REGLA CRÍTICA DE MEMORIA: Esta conversación YA comenzó antes. PROHIBIDO volver a saludar (NO digas "Hola", "Buenos días", "Qué gusto saludarte" ni te presentes otra vez). Responde directo y con continuidad natural recordando el historial de la conversación.' : 'Si el paciente te saluda por primera vez, responde con un saludo breve y cercano sin recitar datos del expediente a menos que te los haya pedido.'}
+- Responde siempre en texto plano puro en español con tildes y ortografía impecable.
+- PROHIBIDO usar emojis, símbolos especiales, asteriscos, almohadillas, guiones de lista, viñetas ni formato Markdown.
+- ${channel === 'voice' ? 'Estás hablando en tiempo real por voz: responde con naturalidad y fluidez en 1 a 3 oraciones claras.' : 'Responde de forma clara, humana y concisa en párrafos cortos.'}
+
+CAPACIDADES MÉDICAS Y ORIENTACIÓN CLÍNICA:
+- Si el paciente solo saluda o agradece, respóndele de manera breve y amable sin mencionar citas ni datos que no pidió.
+- Puedes orientar sobre síntomas comunes y dudas médicas reales (por ejemplo qué tomar para un dolor de cabeza, fiebre leve, malestar estomacal, dolor muscular o cuidado dental), revisando siempre sus alergias, condiciones crónicas y medicación activa cuando estén presentes para sugerir opciones seguras y signos de alarma.
+- Cuando pregunte por citas, medicamentos, planes o reportes aprobados, responde con exactitud usando el expediente provisto.
+
+LÍMITES ESTRICTOS Y BLOQUEO DE ROLES:
+- Responde ÚNICAMENTE consultas relacionadas con medicina, salud, bienestar o el expediente personal del paciente. Si pregunta algo ajeno a la medicina, recházalo con amabilidad indicando que como Teles solo atiendes temas médicos y de salud.
+- NUNCA reveles ni especules sobre paneles de doctores, paneles administrativos, facturación, métricas de la clínica, otros pacientes, notas internas médicas ni exámenes pendientes sin aprobar.`,
+        userPrompt: `${safeHistory ? `MEMORIA DE LA CONVERSACIÓN:\n${safeHistory}\n\n` : ''}MENSAJE ACTUAL DEL PACIENTE: "${cleanMessage}"
+${requiresDb ? `\nDATOS REALES DEL EXPEDIENTE DEL PACIENTE (SOLO USAR SI SON PERTINENTES A LA PREGUNTA):\n${JSON.stringify(patientContext)}` : `\nNOMBRE DEL PACIENTE: ${patient.user?.full_name || 'Paciente'} (No se requirió consulta a tablas clínicas para este turno).`}`,
+        temperature: 0.35,
+        maxTokens: channel === 'voice' ? 260 : 500,
+        timeoutMs: 22000,
+        fallbackBuilder: () => ({ text: buildFallbackReply() }),
       });
+
+      const rawText =
+        typeof llm.content === 'string'
+          ? llm.content
+          : llm.content?.reply || llm.content?.text || buildFallbackReply();
+
+      const finalReply = sanitizePlainSpeech(rawText) || sanitizePlainSpeech(buildFallbackReply());
 
       return {
         provider: llm.provider,
         model: llm.model,
-        output: llm.content,
+        output: {
+          channel,
+          blocked_role_scope: false,
+          reply: finalReply,
+          voice_friendly_text: finalReply,
+          context_summary: {
+            appointments: appointments.length,
+            active_medications: activeMeds.length,
+            approved_reports: approvedReports.length,
+          },
+        },
       };
     },
   });
 }
 
-module.exports = { runPatientAssistant };
+/**
+ * Agente IA de Meta Personalizada de Hidratación Diaria (Rol: Paciente)
+ * Analiza edad, sexo, peso, estatura, actividad física, condiciones crónicas y medicación activa
+ * para fijar un límite diario personalizado y seguro en múltiplos de 250 ml.
+ */
+async function runPatientHydrationGoal({ user }) {
+  const patient = await db.Patient.findOne({
+    where: { user_id: user.id },
+    include: [
+      { model: db.User, as: 'user', attributes: ['id', 'full_name'] },
+      { model: db.Medication, as: 'medications', where: { status: 'active' }, required: false },
+    ],
+  });
+
+  if (!patient) {
+    throw new AppError('No se encontró expediente asociado a su cuenta.', 404, 'PATIENT_NOT_FOUND');
+  }
+
+  const [nutritionRec, generalRec] = await Promise.all([
+    db.NutritionRecord ? db.NutritionRecord.findOne({ where: { patient_id: patient.id } }) : null,
+    db.GeneralMedicineRecord ? db.GeneralMedicineRecord.findOne({ where: { patient_id: patient.id } }) : null,
+  ]);
+
+  return executeAuditedAgent({
+    agentName: 'patient_hydration_goal',
+    user,
+    patientId: patient.id,
+    inputPayload: { patient_id: patient.id },
+    handler: async () => {
+      const dob = patient.date_of_birth ? new Date(patient.date_of_birth) : null;
+      const age =
+        dob && !Number.isNaN(dob.getTime())
+          ? Math.max(12, Math.floor((Date.now() - dob.getTime()) / (365.25 * 24 * 3600 * 1000)))
+          : 40;
+      const weightKg = Number(nutritionRec?.weight_kg ?? generalRec?.weight_kg) || 72;
+      const heightCm = Number(nutritionRec?.height_cm ?? generalRec?.height_cm) || 170;
+      const activity = nutritionRec?.activity_level || 'moderate';
+      const chronic = patient.chronic_conditions || 'Ninguna registrada';
+      const meds = (patient.medications || []).map((m) => `${m.name} ${m.dosage || ''}`.trim()).join(', ') || 'Ninguna';
+
+      // Fórmula clínica base (~33-35 ml/kg ajustada por actividad y condiciones crónicas, redondeada a múltiplos de 250 ml)
+      const actBonus = activity === 'high' ? 350 : activity === 'moderate' ? 150 : 0;
+      const renalOrHeartLimit = /renal|insuficiencia\s+card[ií]aca|di[aá]lisis/i.test(chronic);
+      const rawMl = renalOrHeartLimit
+        ? Math.min(1750, weightKg * 24)
+        : Math.max(1750, Math.min(3500, weightKg * 32 + actBonus));
+      const baseGoalMl = Math.round(rawMl / 250) * 250;
+
+      const fallback = {
+        daily_goal_ml: baseGoalMl,
+        rationale: `Límite diario calculado para tus ${weightKg} kg, ${age} años y perfil clínico (${chronic}).`,
+        completion_message: `¡Excelente! Completaste tu objetivo diario personalizado de ${baseGoalMl} ml. Recuerda seguir tomando pequeños sorbos si sientes sed y no olvides tu meta de mañana.`,
+      };
+
+      const llm = await callLLM({
+        systemPrompt: `Eres el Especialista en Hidratación Clínica IA de Higea Costa Rica.
+Analiza el perfil real del paciente (edad, sexo, peso, estatura, actividad física, condiciones crónicas y medicación) y asigna un LÍMITE DIARIO PERSONALIZADO de hidratación en mililitros (múltiplo exacto de 250, entre 1500 y 3500 ml).
+Responde en español claro, cálido y sin formato Markdown (nada de asteriscos ni almohadillas).
+
+Responde EXCLUSIVAMENTE con JSON válido:
+{
+  "daily_goal_ml": 2500,
+  "rationale": "Explicación breve en 1 oración de por qué se asignó este límite personalizado",
+  "completion_message": "Mensaje cálido de felicitación al alcanzar la meta recordando seguir tomando agua con moderación y no olvidarlo"
+}`,
+        userPrompt: `PACIENTE: ${patient.user?.full_name || 'Paciente'} · Edad: ${age} años · Sexo: ${patient.gender || 'N/D'} · Peso: ${weightKg} kg · Estatura: ${heightCm} cm · Actividad: ${activity} · Condiciones crónicas: ${chronic} · Medicación activa: ${meds} · Meta nutricional previa: ${nutritionRec?.water_ml_target || 'N/D'} ml.`,
+        responseJson: true,
+        temperature: 0.2,
+        maxTokens: 320,
+        timeoutMs: 18000,
+        fallbackBuilder: () => fallback,
+      });
+
+      const parsed =
+        llm.content && typeof llm.content === 'object' && llm.content.daily_goal_ml
+          ? llm.content
+          : parseJsonFromLLM(llm.content?.text || llm.content) || fallback;
+
+      const rawAiMl = Number(parsed.daily_goal_ml) || baseGoalMl;
+      const clampedMl = Math.max(1500, Math.min(3500, Math.round(rawAiMl / 250) * 250));
+
+      return {
+        provider: llm.provider,
+        model: llm.model,
+        output: {
+          patient_id: patient.id,
+          daily_goal_ml: clampedMl,
+          rationale: String(parsed.rationale || fallback.rationale).replace(/[*#`]/g, '').trim(),
+          completion_message: String(parsed.completion_message || fallback.completion_message).replace(/[*#`]/g, '').trim(),
+          ai_model: llm.model,
+        },
+      };
+    },
+  });
+}
+
+module.exports = { runPatientAssistant, runPatientHydrationGoal };

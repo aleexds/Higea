@@ -5,23 +5,26 @@ const db = require('../models');
 
 // Lista de revocación en memoria (jti -> expMs) para invalidar tokens al cerrar sesión
 const revokedTokens = new Map();
-const specialtyCache = new Map(); // userId -> { value, ts }
-const SPECIALTY_TTL_MS = 60 * 1000;
+const userMetaCache = new Map(); // userId -> { specialty, status, ts }
+const USER_META_TTL_MS = 30 * 1000;
 
-async function resolveUserSpecialty(userId, decodedSpecialty) {
-  if (decodedSpecialty) return decodedSpecialty;
-  if (!userId) return '';
-  const cached = specialtyCache.get(userId);
-  if (cached && Date.now() - cached.ts < SPECIALTY_TTL_MS) {
-    return cached.value;
+async function resolveUserMeta(userId, decodedSpecialty) {
+  if (!userId) return { specialty: decodedSpecialty || '', status: 'active' };
+  const cached = userMetaCache.get(userId);
+  if (cached && Date.now() - cached.ts < USER_META_TTL_MS) {
+    return { specialty: decodedSpecialty || cached.specialty, status: cached.status };
   }
   try {
-    const u = await db.User.findByPk(userId, { attributes: ['specialty'] });
-    const val = u?.specialty || '';
-    specialtyCache.set(userId, { value: val, ts: Date.now() });
-    return val;
+    const u = await db.User.findByPk(userId, { attributes: ['specialty', 'status'] });
+    const meta = {
+      specialty: u?.specialty || decodedSpecialty || '',
+      status: u?.status || 'inactive',
+      ts: Date.now(),
+    };
+    userMetaCache.set(userId, meta);
+    return meta;
   } catch {
-    return '';
+    return { specialty: decodedSpecialty || '', status: 'active' };
   }
 }
 
@@ -74,7 +77,14 @@ async function authenticateJWT(req, res, next) {
       });
     }
 
-    const specialty = await resolveUserSpecialty(decoded.sub, decoded.specialty);
+    const { specialty, status } = await resolveUserMeta(decoded.sub, decoded.specialty);
+    if (status !== 'active') {
+      return res.status(403).json({
+        success: false,
+        code: 'ACCOUNT_INACTIVE',
+        message: 'Esta cuenta se encuentra desactivada o restringida. Contacte a Gerencia.',
+      });
+    }
 
     req.user = {
       id: decoded.sub,

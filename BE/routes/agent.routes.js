@@ -48,8 +48,36 @@ router.post(
   validateBody({
     message: { required: true, type: 'string', minLength: 2, maxLength: 1500 },
     channel: { required: false, type: 'string', enum: ['text', 'voice'] },
+    history: { required: false, type: 'array' },
   }),
   agentController.patientAssistant
+);
+
+router.post(
+  '/patient-hydration-goal',
+  authorizeRoles('patient', 'doctor', 'admin'),
+  agentController.patientHydrationGoal
+);
+
+router.post(
+  '/teles-tts',
+  authorizeRoles('patient', 'doctor', 'admin'),
+  validateBody({
+    text: { required: true, type: 'string', minLength: 1, maxLength: 2000 },
+  }),
+  agentController.telesTts
+);
+
+router.post(
+  '/patient-camera-scanner',
+  authorizeRoles('patient', 'doctor', 'admin'),
+  validateBody({
+    mode: { required: true, type: 'string', enum: ['meal', 'medication'] },
+    image_data_url: { required: false, type: 'string', maxLength: 6000000 },
+    description: { required: false, type: 'string', maxLength: 600 },
+    visual_context: { required: false, type: 'object' },
+  }),
+  agentController.patientCameraScanner
 );
 
 // Agente 5: Consulta Documental y Protocolos RAG (Médico)

@@ -23,6 +23,7 @@ function unwrapAgentResponse(res) {
 
 export const clinicalApi = {
   // Pacientes y especialistas
+  getPatientAlerts: () => apiRequest('/clinical/patient-alerts'),
   getClinicDoctors: () => apiRequest('/clinical/doctors'),
   getPatients: (status) =>
     apiRequest(`/clinical/patients${status ? `?status=${encodeURIComponent(status)}` : ''}`),

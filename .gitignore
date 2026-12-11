@@ -1,23 +1,42 @@
-# Dependencies
+# Dependencies (nunca subir al repositorio)
 node_modules/
+**/node_modules/
 BE/node_modules/
 FE/node_modules/
+.pnp
+.pnp.js
 
-# Environment variables (nunca subir credenciales reales)
+# Environment variables & secrets (nunca subir credenciales reales)
 .env
-BE/.env
-FE/.env
-*.env.local
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+
+# Database dumps & backups
+*.sql
+*.sqlite
+*.db
 
 # Logs & Coverage
 logs/
 *.log
 npm-debug.log*
+yarn-debug.log*
 coverage/
-BE/coverage/
+**/coverage/
 
-# Build & OS
+# Build & Cache
 dist/
+**/dist/
 build/
+**/build/
+.vite/
+.cache/
 .DS_Store
 Thumbs.db

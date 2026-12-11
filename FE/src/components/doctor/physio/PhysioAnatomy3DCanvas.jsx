@@ -515,6 +515,8 @@ export default function PhysioAnatomy3DCanvas({
   exerciseMotionSpec = null,
   height = 490,
   title = 'HOLOGRAMA ANATÓMICO 3D · HIGEA FISIOTERAPIA',
+  compact = false,
+  hideControls = false,
 }) {
   const mountRef = useRef(null);
   const [loadingModel, setLoadingModel] = useState(true);
@@ -580,17 +582,25 @@ export default function PhysioAnatomy3DCanvas({
       return undefined;
     }
 
-    const w = Math.max(container.clientWidth, 280);
-    const h = Math.max(container.clientHeight || height, 280);
+    const w = Math.max(container.clientWidth || height, 80);
+    const h = Math.max(container.clientHeight || height, 80);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.04;
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, w / h, 0.05, 45);
-    camera.position.set(mode === 'goniometry' ? 1.85 : 0.28, 1.02, mode === 'goniometry' ? 1.55 : 2.95);
+    const isNarrowPip = w < 180;
+    const camera = new THREE.PerspectiveCamera(isNarrowPip ? 38 : 34, w / h, 0.05, 45);
+    camera.position.set(
+      mode === 'goniometry' ? 1.85 : isNarrowPip ? 0.12 : 0.28,
+      isNarrowPip ? 0.96 : 1.02,
+      mode === 'goniometry' ? 1.55 : isNarrowPip ? 3.55 : 2.95
+    );
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -1014,8 +1024,8 @@ export default function PhysioAnatomy3DCanvas({
 
     const onResize = () => {
       if (!container) return;
-      const nw = Math.max(container.clientWidth, 240);
-      const nh = Math.max(container.clientHeight || height, 240);
+      const nw = Math.max(container.clientWidth || height, 80);
+      const nh = Math.max(container.clientHeight || height, 80);
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
@@ -1517,7 +1527,8 @@ export default function PhysioAnatomy3DCanvas({
         boxShadow: '0 18px 42px -24px rgba(15, 23, 42, 0.45)',
       }}
     >
-      {/* Cabecera flotante */}
+      {/* Cabecera flotante (oculta en modo compacto móvil para visión 100% limpia del modelo 3D) */}
+      {!compact && (
       <div
         style={{
           position: 'absolute',
@@ -1630,6 +1641,34 @@ export default function PhysioAnatomy3DCanvas({
           </button>
         </div>
       </div>
+      )}
+
+      {compact && !hideControls && mode === 'exercise' && (
+        <button
+          type="button"
+          onClick={() => setIsPlaying((v) => !v)}
+          aria-label={isPlaying ? 'Pausar animación' : 'Reproducir animación'}
+          style={{
+            position: 'absolute',
+            bottom: '12px',
+            right: '12px',
+            zIndex: 4,
+            width: '36px',
+            height: '36px',
+            borderRadius: '12px',
+            border: '1px solid rgba(94, 234, 212, 0.35)',
+            background: 'rgba(6, 17, 24, 0.72)',
+            backdropFilter: 'blur(8px)',
+            color: '#5EEAD4',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          {isPlaying ? <Pause size={15} /> : <Play size={15} />}
+        </button>
+      )}
 
       {loadingModel && (
         <div
@@ -1655,6 +1694,7 @@ export default function PhysioAnatomy3DCanvas({
 
       <div ref={mountRef} style={{ width: '100%', height: `${height}px`, cursor: 'grab' }} />
 
+      {!compact && (
       <div
         style={{
           position: 'absolute',
@@ -1689,6 +1729,7 @@ export default function PhysioAnatomy3DCanvas({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

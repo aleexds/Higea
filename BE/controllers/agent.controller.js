@@ -1,6 +1,7 @@
 'use strict';
 
 const agents = require('../services/agents');
+const { synthesizeTelesSpeech } = require('../services/agents/telesTts.service');
 
 async function radiologyPreAnalysis(req, res, next) {
   try {
@@ -46,6 +47,7 @@ async function patientAssistant(req, res, next) {
       user: req.user,
       message: req.body.message,
       channel: req.body.channel || 'text',
+      history: Array.isArray(req.body.history) ? req.body.history : [],
     });
     return res.status(200).json({ success: true, data: result });
   } catch (err) {
@@ -455,11 +457,50 @@ async function generalMedAmbientConsult(req, res, next) {
   }
 }
 
+async function patientHydrationGoal(req, res, next) {
+  try {
+    const result = await agents.runPatientHydrationGoal({ user: req.user });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function telesTts(req, res, next) {
+  try {
+    const { buffer, contentType, provider } = await synthesizeTelesSpeech(req.body.text);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('X-Teles-Tts-Provider', provider);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send(buffer);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function patientCameraScanner(req, res, next) {
+  try {
+    const result = await agents.runPatientCameraScanner({
+      user: req.user,
+      mode: req.body.mode || 'meal',
+      imageDataUrl: req.body.image_data_url || null,
+      description: req.body.description || '',
+      visualContext: req.body.visual_context || null,
+    });
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   radiologyPreAnalysis,
   medicationInteraction,
   labExamExplainer,
   patientAssistant,
+  patientHydrationGoal,
+  telesTts,
+  patientCameraScanner,
   clinicalRag,
   triageAutomation,
   metricsAnalyst,
