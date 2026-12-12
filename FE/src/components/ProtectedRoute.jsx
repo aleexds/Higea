@@ -46,7 +46,7 @@ function AuthLoadingScreen() {
 /**
  * Protege rutas privadas autenticadas y bloquea accesos cruzados entre roles.
  */
-export default function ProtectedRoute({ allowedRoles, children }) {
+export default function ProtectedRoute({ allowedRoles, redirectTo = '/login', children }) {
   const { isAuthenticated, loading, user } = useAuth();
   const location = useLocation();
 
@@ -55,7 +55,7 @@ export default function ProtectedRoute({ allowedRoles, children }) {
   }
 
   if (!isAuthenticated || !user) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return <Navigate to={redirectTo} replace state={{ from: location.pathname }} />;
   }
 
   if (user.status && user.status !== 'active') {

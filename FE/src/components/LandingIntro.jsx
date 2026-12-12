@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, ShieldCheck, Clock, HeartHandshake } from 'lucide-react';
 import RevealOnScroll from './RevealOnScroll';
 import ClinicalOrb3D from './ClinicalOrb3D';
+import DownloadPatientAppButton from './DownloadPatientAppButton';
 
 const HIGHLIGHTS = [
   { icon: Clock, value: '3× Más Ágil', label: 'Entrega de informes radiológicos y de laboratorio' },
@@ -84,6 +85,11 @@ export default function LandingIntro() {
                 Solicitar demostración
                 <ArrowRight size={17} />
               </Link>
+              <DownloadPatientAppButton
+                label="Descargar App Pacientes"
+                className="btn-ghost-light"
+                style={{ color: '#0F766E', borderColor: 'rgba(13, 148, 136, 0.34)', backgroundColor: '#F0FDFA' }}
+              />
               <a href="#problema-solucion" className="btn-ghost-light">
                 Cómo ayuda a tu clínica
               </a>

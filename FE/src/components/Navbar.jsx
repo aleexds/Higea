@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import HigeaLogo from './HigeaLogo';
 import { useAuth } from '../context/AuthContext';
+import DownloadPatientAppButton from './DownloadPatientAppButton';
 
 /**
  * Navbar que permanece oculto durante toda la experiencia 3D y aparece suavemente
@@ -74,6 +75,12 @@ export default function Navbar({ visible = true }) {
         </nav>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+          <DownloadPatientAppButton
+            label="Descargar App"
+            className="btn-ghost-light nav-link-hide-mobile"
+            style={{ padding: '0.52rem 0.95rem', fontSize: '0.82rem', color: '#0F766E', borderColor: 'rgba(13, 148, 136, 0.28)' }}
+            tabIndex={visible ? 0 : -1}
+          />
           {isAuthenticated ? (
             <Link
               to={homeRoute}
