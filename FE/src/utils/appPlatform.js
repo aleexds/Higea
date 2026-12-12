@@ -16,4 +16,4 @@ export function isPatientAppRuntime() {
 }
 
 export const WEB_REGISTER_URL = 'https://higea-bay.vercel.app/register';
-export const APK_DOWNLOAD_PATH = '/downloads/higea-paciente.apk';
+export const APK_DOWNLOAD_PATH = 'https://github.com/aleexds/Higea/releases/download/v0.1.0-debug/app-debug.apk';
