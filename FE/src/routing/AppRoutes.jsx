@@ -5,22 +5,37 @@ import AuthSliderPage from '../pages/AuthSliderPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage';
 import DoctorDashboardPage from '../pages/DoctorDashboardPage';
 import PatientMobileAppPage from '../pages/PatientMobileAppPage';
+import PatientAppLoginPage from '../pages/PatientAppLoginPage';
 import PublicEmergencyCardPage from '../pages/PublicEmergencyCardPage';
 import AdminClinicPage from '../pages/AdminClinicPage';
 import AccessDeniedPage from '../pages/AccessDeniedPage';
 import ProtectedRoute, { PublicOnlyRoute } from '../components/ProtectedRoute';
+import { isPatientAppRuntime } from '../utils/appPlatform';
 
 export default function AppRoutes() {
+  const inPatientApp = isPatientAppRuntime();
+
   return (
     <BrowserRouter>
       <Routes>
-        {/* Rutas públicas controladas */}
-        <Route path="/" element={<LandingPage />} />
+        {/* Si corre dentro de la App Móvil (Android/PWA), la raíz abre directo la App de Pacientes */}
+        <Route
+          path="/"
+          element={inPatientApp ? <Navigate to="/patient" replace /> : <LandingPage />}
+        />
         <Route
           path="/login"
           element={
             <PublicOnlyRoute>
-              <AuthSliderPage />
+              {inPatientApp ? <PatientAppLoginPage /> : <AuthSliderPage />}
+            </PublicOnlyRoute>
+          }
+        />
+        <Route
+          path="/patient-login"
+          element={
+            <PublicOnlyRoute>
+              <PatientAppLoginPage />
             </PublicOnlyRoute>
           }
         />
@@ -48,7 +63,7 @@ export default function AppRoutes() {
         <Route
           path="/patient/*"
           element={
-            <ProtectedRoute allowedRoles={['patient']}>
+            <ProtectedRoute allowedRoles={['patient']} redirectTo="/patient-login">
               <PatientMobileAppPage />
             </ProtectedRoute>
           }

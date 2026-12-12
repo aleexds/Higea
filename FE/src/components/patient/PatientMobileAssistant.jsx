@@ -492,22 +492,50 @@ export default function PatientMobileAssistant({ user }) {
     }
 
     const rec = new SpeechRec();
-    rec.lang = 'es-CR';
+    rec.lang = 'es-419';
     rec.continuous = true;
     rec.interimResults = true;
+    rec.maxAlternatives = 3;
     recognitionRef.current = rec;
     pendingTranscriptRef.current = '';
     let consumedResultCount = 0;
 
+    rec.onstart = () => {
+      consumedResultCount = 0;
+      pendingTranscriptRef.current = '';
+    };
+
     rec.onresult = (event) => {
       if (!voiceActiveRef.current) return;
-      const startIdx = Math.max(event.resultIndex, consumedResultCount);
-      let combined = '';
+      const startIdx = Math.max(0, consumedResultCount);
+      let finalChunk = '';
+      let interimChunk = '';
+      let hasFinalInBatch = false;
+
       for (let i = startIdx; i < event.results.length; i += 1) {
-        combined += event.results[i][0]?.transcript || '';
+        const resultItem = event.results[i];
+        // Elegir la alternativa con mayor confianza o texto más claro
+        let bestTranscript = resultItem[0]?.transcript || '';
+        let bestConf = Number(resultItem[0]?.confidence) || 0;
+        for (let a = 1; a < resultItem.length; a += 1) {
+          const cand = resultItem[a]?.transcript || '';
+          const conf = Number(resultItem[a]?.confidence) || 0;
+          if (cand.trim().length > bestTranscript.trim().length && conf >= bestConf * 0.92) {
+            bestTranscript = cand;
+            bestConf = conf;
+          }
+        }
+
+        if (resultItem.isFinal) {
+          hasFinalInBatch = true;
+          finalChunk += `${bestTranscript} `;
+        } else {
+          interimChunk += `${bestTranscript} `;
+        }
       }
-      const clean = combined.trim();
-      if (!clean || clean.length < 3) return;
+
+      const clean = `${finalChunk} ${interimChunk}`.replace(/\s+/g, ' ').trim();
+      if (!clean || clean.length < 2) return;
 
       // Mientras Teles está diciendo su muletilla de consulta o preparando respuesta rápida, no interrumpirlo por ruido
       if (voiceStateRef.current === 'thinking' || voiceStateRef.current === 'responding') {
@@ -530,7 +558,7 @@ export default function PatientMobileAssistant({ user }) {
           consumedResultCount = event.results.length;
           return;
         }
-        if (clean.length < 6) return;
+        if (clean.length < 5) return;
 
         cancelSpeechNow();
         setVoiceStateSynced('listening');
@@ -540,6 +568,7 @@ export default function PatientMobileAssistant({ user }) {
 
       if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
       const snapshotCount = event.results.length;
+      const waitMs = hasFinalInBatch ? 850 : 1650;
       silenceTimerRef.current = setTimeout(() => {
         const finalUtterance = pendingTranscriptRef.current.trim();
         if (finalUtterance.length >= 2 && voiceActiveRef.current && voiceStateRef.current === 'listening') {
@@ -547,7 +576,7 @@ export default function PatientMobileAssistant({ user }) {
           consumedResultCount = snapshotCount;
           handleVoiceTurnRef.current?.(finalUtterance);
         }
-      }, 1100);
+      }, waitMs);
     };
 
     rec.onerror = (ev) => {

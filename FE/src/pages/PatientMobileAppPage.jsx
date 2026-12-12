@@ -18,6 +18,7 @@ import PatientMobileCarePlan from '../components/patient/PatientMobileCarePlan';
 import PatientMobileRecords from '../components/patient/PatientMobileRecords';
 import PatientMobileAssistant from '../components/patient/PatientMobileAssistant';
 import PatientMobileProfile from '../components/patient/PatientMobileProfile';
+import { isCapacitorNative } from '../utils/appPlatform';
 import '../styles/patient-mobile.css';
 
 const MOBILE_MAX_WIDTH = 540;
@@ -36,7 +37,7 @@ export default function PatientMobileAppPage() {
   const navigate = useNavigate();
 
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth <= MOBILE_MAX_WIDTH : true
+    typeof window !== 'undefined' ? isCapacitorNative() || window.innerWidth <= MOBILE_MAX_WIDTH : true
   );
   const [showSplash, setShowSplash] = useState(true);
   const [activeTab, setActiveTab] = useState(() => {
@@ -53,7 +54,7 @@ export default function PatientMobileAppPage() {
   // Vigilancia en tiempo real del tamaño de pantalla: estricto solo celular
   useEffect(() => {
     const checkViewport = () => {
-      setIsMobileViewport(window.innerWidth <= MOBILE_MAX_WIDTH);
+      setIsMobileViewport(isCapacitorNative() || window.innerWidth <= MOBILE_MAX_WIDTH);
     };
     checkViewport();
     window.addEventListener('resize', checkViewport);
@@ -99,7 +100,7 @@ export default function PatientMobileAppPage() {
 
   const handleLogout = async () => {
     await logout();
-    navigate('/login', { replace: true });
+    navigate('/patient-login', { replace: true });
   };
 
   const switchTab = useCallback((nextTabId) => {

@@ -36,6 +36,9 @@ dist/
 **/dist/
 build/
 **/build/
+FE/android/.gradle/
+FE/android/app/build/
+FE/android/build/
 .vite/
 .cache/
 .DS_Store

@@ -1,0 +1,12 @@
+{
+  "appId": "cr.higea.patient",
+  "appName": "Higea",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

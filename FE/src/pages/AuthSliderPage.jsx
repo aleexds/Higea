@@ -22,12 +22,12 @@ import HigeaAuthScene3D from '../components/HigeaAuthScene3D';
 import LegalDocumentModal from '../components/LegalDocumentModal';
 import { useAuth, getHomeRouteForRoles } from '../context/AuthContext';
 import { authApi } from '../services/api';
+import { APK_DOWNLOAD_PATH } from '../utils/appPlatform';
 
 const CEDULA_REGEX = /^(\d-\d{4}-\d{4}|\d{9}|\d{11,12}|3-\d{3}-\d{6})$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const DEMO_ACCOUNTS = [
-  { label: 'Paciente (Cédula)', name: 'Carlos Morales', identifier: '1-1425-0892', role: 'patient', tag: 'Portal 3D' },
   { label: 'Ortodoncia', name: 'Dra. Elena Ramos', identifier: 'elena.ramos@higea.cr', role: 'doctor_dental', tag: 'Escáner FDI' },
   { label: 'Imágenes Médicas', name: 'Dr. Roberto Méndez', identifier: 'roberto.mendez@higea.cr', role: 'doctor_imaging', tag: 'PACS · RX · US' },
   { label: 'Fisioterapia', name: 'Licda. Camila Vargas', identifier: 'camila.vargas@higea.cr', role: 'doctor_physio', tag: '3D Rehab' },
@@ -59,7 +59,7 @@ function isValidCedulaInput(raw) {
  * Conserva 100% de campos BD, reglas de cédula CR/DIMEX, contraseñas y consentimientos Ley N.º 8968.
  */
 export default function AuthSliderPage() {
-  const { isAuthenticated, homeRoute, login, completeTwoFactorLogin, register } = useAuth();
+  const { isAuthenticated, homeRoute, login, completeTwoFactorLogin, register, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -182,6 +182,15 @@ export default function AuthSliderPage() {
         setTotpCode('');
         return;
       }
+      const roles = Array.isArray(result?.roles) ? result.roles : [];
+      if (roles.includes('patient') && !roles.includes('doctor') && !roles.includes('admin')) {
+        await logout();
+        setLoginError(
+          'El inicio de sesión para pacientes está bloqueado en la web. Ingresa únicamente desde la App Móvil de Higea.'
+        );
+        loadCaptcha();
+        return;
+      }
       navigate(getHomeRouteForRoles(result.roles), { replace: true });
     } catch (err) {
       setLoginError(err?.message || 'No pudimos iniciar sesión. Verifica tus datos.');
@@ -204,6 +213,16 @@ export default function AuthSliderPage() {
         pending_2fa_token: pending2fa.token,
         code: totpCode.trim(),
       });
+      const roles = Array.isArray(loggedUser?.roles) ? loggedUser.roles : [];
+      if (roles.includes('patient') && !roles.includes('doctor') && !roles.includes('admin')) {
+        await logout();
+        setPending2fa(null);
+        setLoginError(
+          'El inicio de sesión para pacientes está bloqueado en la web. Ingresa únicamente desde la App Móvil de Higea.'
+        );
+        loadCaptcha();
+        return;
+      }
       navigate(getHomeRouteForRoles(loggedUser.roles), { replace: true });
     } catch (err) {
       setLoginError(err?.message || 'Código de Google Authenticator incorrecto.');
