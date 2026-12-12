@@ -140,7 +140,11 @@ export default function PatientMobileAppPage() {
 
   // Bloqueo estricto fuera de vista celular
   if (!isMobileViewport) {
-    return <MobileOnlyLockScreen userName={user?.full_name} onLogout={handleLogout} />;
+    return (
+      <div key="pm-desktop-lock">
+        <MobileOnlyLockScreen userName={user?.full_name} onLogout={handleLogout} />
+      </div>
+    );
   }
 
   const upcomingCount = (overview?.appointments || []).filter(
@@ -148,8 +152,8 @@ export default function PatientMobileAppPage() {
   ).length;
 
   return (
-    <div className="pm-app-root">
-      {showSplash && <PatientSplashIntro onFinish={() => setShowSplash(false)} />}
+    <div key="pm-mobile-shell" className="pm-app-root">
+      {showSplash ? <PatientSplashIntro key="pm-splash" onFinish={() => setShowSplash(false)} /> : null}
 
       <main
         className="pm-tab-stage"
