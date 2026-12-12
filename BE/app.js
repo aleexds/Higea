@@ -25,10 +25,16 @@ app.use(
   })
 );
 
-const allowedOrigins = String(process.env.CORS_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean);
+const MOBILE_APP_ORIGINS = ['https://localhost', 'http://localhost', 'capacitor://localhost'];
+const allowedOrigins = Array.from(
+  new Set([
+    ...String(process.env.CORS_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean),
+    ...MOBILE_APP_ORIGINS,
+  ])
+);
 
 app.use(
   cors({
