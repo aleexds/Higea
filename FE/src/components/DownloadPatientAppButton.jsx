@@ -11,6 +11,11 @@ export default function DownloadPatientAppButton({
   const [busy, setBusy] = useState(false);
 
   const handleDownload = async () => {
+    if (APK_DOWNLOAD_PATH.startsWith('http')) {
+      window.open(APK_DOWNLOAD_PATH, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
     setBusy(true);
     try {
       const head = await fetch(APK_DOWNLOAD_PATH, { method: 'HEAD' });
