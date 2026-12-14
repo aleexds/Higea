@@ -356,7 +356,28 @@ async function runPatientAssistant({ user, message, channel = 'text', history = 
       tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
       const tomorrowIso = tomorrowDate.toISOString().slice(0, 10);
 
-      const doctorCatalog = (availableDoctors || []).map((d) => ({
+      const assignedAreas = Array.isArray(patient.assigned_areas) ? patient.assigned_areas : [];
+      const normalizedAssignedAreas = assignedAreas.map((a) => normalizeSearchText(a)).filter(Boolean);
+
+      const doctorBelongsToAssignedArea = (doc) => {
+        if (normalizedAssignedAreas.length === 0) return false;
+        const docArea = normalizeSearchText(deriveAreaFromDoctorSpecialty(doc?.specialty));
+        return normalizedAssignedAreas.some(
+          (area) =>
+            area === docArea ||
+            area.includes(docArea) ||
+            docArea.includes(area) ||
+            (area.includes('odont') && docArea.includes('odont')) ||
+            (area.includes('fisio') && docArea.includes('fisio')) ||
+            (area.includes('nutri') && docArea.includes('nutri')) ||
+            (area.includes('imagen') && docArea.includes('imagen')) ||
+            (area.includes('general') && docArea.includes('general'))
+        );
+      };
+
+      // Regla estricta: Teles SOLO puede solicitar citas con doctores de las áreas en las que el paciente YA está registrado
+      const authorizedDoctors = (availableDoctors || []).filter(doctorBelongsToAssignedArea);
+      const doctorCatalog = authorizedDoctors.map((d) => ({
         doctor_id: d.id,
         nombre: d.full_name,
         especialidad: d.specialty || 'Medicina General',
@@ -544,11 +565,14 @@ CAPACIDADES MÉDICAS, AGENDA REAL Y ORIENTACIÓN CLÍNICA:
 - Puedes orientar sobre síntomas comunes y dudas médicas reales (por ejemplo qué tomar para un dolor de cabeza, fiebre leve, malestar estomacal, dolor muscular o cuidado dental), revisando siempre sus alergias, condiciones crónicas y medicación activa cuando estén presentes para sugerir opciones seguras y signos de alarma.
 - Cuando pregunte por citas, medicamentos, planes, áreas médicas asignadas o reportes aprobados, responde con exactitud usando ÚNICAMENTE los datos reales del expediente provisto.
 - REGLA ESTRICTA DE ÁREAS MÉDICAS: Si "paciente.areas_activas" está vacío ([]), NUNCA inventes ni asumas que el paciente está en ninguna área médica (ni medicina general, ni nutrición, ni odontología). Dile claramente que todavía no está asignado a ninguna área médica y que solo se asigna cuando un médico lo agrega o cuando él decide agendar una cita en un área.
-- AGENDAMIENTO REAL DE CITAS EN BASE DE DATOS: Tienes capacidad REAL para agendar citas en el calendario del paciente y del doctor usando la lista "doctores_disponibles" del contexto.
-  1) Si el paciente pide agendar o sacar una cita y falta algún dato obligatorio (especialidad o doctor, fecha, u hora), pregúntale amablemente solo por lo que falta (la modalidad por defecto es presencial "in_person" salvo que pida teleconsulta/virtual "telehealth", y el motivo puede ser breve según lo que indicó).
-  2) Apenas tengas el doctor (de doctores_disponibles), la fecha exacta (usando fecha_hoy_iso y dia_semana_hoy para calcular mañana o días de la semana) y la hora exacta, confirma verbalmente en español natural Y agrega al FINAL de tu respuesta, en una línea aparte, exactamente este comando estructurado (que el sistema ejecutará en MySQL y ocultará antes de hablar):
+- SOLICITUD REAL DE CITAS EN BASE DE DATOS (SOLO EN ÁREAS REGISTRADAS):
+  1) REGLA INQUEBRANTABLE: NUNCA puedes asignar ni inscribir al paciente a un área médica nueva. Solo puedes SOLICITAR citas en las áreas que aparecen en "paciente.areas_activas" usando únicamente los médicos de "doctores_disponibles".
+  2) Si "paciente.areas_activas" está vacío ([]), explícale con amabilidad que todavía no está registrado en ninguna área médica y que primero debe ser asignado por la clínica antes de poder solicitar citas.
+  3) Si el paciente pide una cita en un área en la que NO está registrado (no está en "paciente.areas_activas"), rechaza amablemente la solicitud explicando que no tienes permiso para asignarlo a áreas nuevas y menciónale únicamente las áreas en las que sí está registrado.
+  4) Si el área SÍ está en "paciente.areas_activas" y falta algún dato obligatorio (doctor/área, fecha u hora), pregúntale amablemente solo por lo que falta (modalidad por defecto "in_person" salvo que pida teleconsulta/virtual "telehealth").
+  5) Apenas tengas el doctor (de doctores_disponibles), la fecha exacta y la hora exacta, indícale claramente que enviaste su SOLICITUD de cita y que quedará pendiente de confirmación por parte del especialista, Y agrega al FINAL de tu respuesta, en una línea aparte, exactamente este comando estructurado (que el sistema ejecutará en MySQL y ocultará antes de hablar):
      [[BOOK_APPOINTMENT:{"doctor_id":ID_NUMERICO,"scheduled_at":"YYYY-MM-DDTHH:MM:00-06:00","modality":"in_person","reason":"Motivo breve"}]]
-  3) REGLA OBLIGATORIA: NUNCA digas que ya agendaste o confirmaste una cita si no incluiste el bloque [[BOOK_APPOINTMENT:{...}]] al final con un doctor_id real de doctores_disponibles y una fecha/hora válida.
+  6) REGLA OBLIGATORIA: NUNCA digas que ya solicitaste o enviaste una cita si no incluiste el bloque [[BOOK_APPOINTMENT:{...}]] al final con un doctor_id real de doctores_disponibles y una fecha/hora válida.
 
 LÍMITES ESTRICTOS Y BLOQUEO DE ROLES:
 - Responde ÚNICAMENTE consultas relacionadas con medicina, salud, bienestar o el expediente personal del paciente. Si pregunta algo ajeno a la medicina, recházalo con amabilidad indicando que como Teles solo atiendes temas médicos y de salud.
@@ -571,56 +595,51 @@ ${requiresDb ? `\nDATOS REALES DEL EXPEDIENTE DEL PACIENTE (SOLO USAR SI SON PER
       let actionExecuted = null;
 
       if (actionPayload) {
-        const targetDoctor = resolveTargetDoctor(actionPayload, availableDoctors);
-        const scheduledDate = parseScheduledDateCR(actionPayload.scheduled_at);
-
-        if (targetDoctor && scheduledDate) {
-          try {
-            const medicalArea = deriveAreaFromDoctorSpecialty(targetDoctor.specialty);
-            const modality = actionPayload.modality === 'telehealth' ? 'telehealth' : 'in_person';
-            const reason = String(actionPayload.reason || 'Consulta solicitada con Teles').trim().slice(0, 240);
-
-            const createdAppointment = await db.Appointment.create({
-              tenant_id: patient.tenant_id,
-              patient_id: patient.id,
-              doctor_id: targetDoctor.id,
-              medical_area: medicalArea,
-              scheduled_at: scheduledDate,
-              modality,
-              reason,
-              status: 'scheduled',
-            });
-
-            if (db.DoctorPatient) {
-              await db.DoctorPatient.findOrCreate({
-                where: { doctor_id: targetDoctor.id, patient_id: patient.id },
-                defaults: { doctor_id: targetDoctor.id, patient_id: patient.id },
-              });
-            }
-
-            const currentAreas = Array.isArray(patient.assigned_areas) ? patient.assigned_areas : [];
-            const hasArea = currentAreas.some((a) => String(a || '').toLowerCase() === medicalArea.toLowerCase());
-            if (!hasArea) {
-              await patient.update({ assigned_areas: [...currentAreas, medicalArea] });
-            }
-
-            actionExecuted = {
-              type: 'appointment_booked',
-              appointment_id: createdAppointment.id,
-              doctor_id: targetDoctor.id,
-              doctor_name: targetDoctor.full_name,
-              medical_area: medicalArea,
-              scheduled_at: scheduledDate.toISOString(),
-              modality,
-              reason,
-            };
-          } catch (bookErr) {
-            finalReply =
-              'Disculpa, tuve un inconveniente técnico al guardar la cita en el sistema. Podrías confirmarme nuevamente la fecha, hora y especialidad para intentarlo de nuevo.';
-          }
-        } else {
+        if (assignedAreas.length === 0) {
           finalReply =
-            'Para dejar tu cita registrada correctamente necesito confirmar el especialista, la fecha y la hora exacta. Me indicas esos datos por favor.';
+            'Todavía no estás registrado en ninguna área médica, por lo que no puedo solicitar citas ni asignarte automáticamente a un área. Primero debes ser registrado en un área médica por la clínica.';
+        } else {
+          const targetDoctor = resolveTargetDoctor(actionPayload, authorizedDoctors);
+          const scheduledDate = parseScheduledDateCR(actionPayload.scheduled_at);
+
+          if (!targetDoctor) {
+            finalReply = `Solo puedo solicitar citas en las áreas médicas en las que ya estás registrado: ${assignedAreas.join(', ')}. No tengo permiso para asignarte a otras áreas médicas.`;
+          } else if (scheduledDate) {
+            try {
+              const medicalArea = deriveAreaFromDoctorSpecialty(targetDoctor.specialty);
+              const modality = actionPayload.modality === 'telehealth' ? 'telehealth' : 'in_person';
+              const reason = String(actionPayload.reason || 'Solicitud de cita realizada con Teles').trim().slice(0, 240);
+
+              const createdAppointment = await db.Appointment.create({
+                tenant_id: patient.tenant_id,
+                patient_id: patient.id,
+                doctor_id: targetDoctor.id,
+                medical_area: medicalArea,
+                scheduled_at: scheduledDate,
+                modality,
+                reason,
+                status: 'scheduled', // Queda pendiente de confirmación por el especialista
+              });
+
+              actionExecuted = {
+                type: 'appointment_booked',
+                appointment_id: createdAppointment.id,
+                doctor_id: targetDoctor.id,
+                doctor_name: targetDoctor.full_name,
+                medical_area: medicalArea,
+                scheduled_at: scheduledDate.toISOString(),
+                modality,
+                reason,
+                status: 'scheduled',
+              };
+            } catch (bookErr) {
+              finalReply =
+                'Disculpa, tuve un inconveniente técnico al enviar tu solicitud de cita. Podrías confirmarme nuevamente la fecha, hora y especialidad para intentarlo de nuevo.';
+            }
+          } else {
+            finalReply =
+              'Para enviar tu solicitud de cita necesito confirmar la fecha y la hora exacta. Me indicas esos datos por favor.';
+          }
         }
       }
 

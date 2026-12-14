@@ -1,75 +1,89 @@
-import React, { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, AlertCircle, CheckCircle2, Check, KeyRound } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  CreditCard,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import AuthLayout from '../components/AuthLayout';
 import { authApi } from '../services/api';
-import { evaluatePasswordRules } from './AuthSliderPage';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const CEDULA_REGEX = /^(\d-\d{4}-\d{4}|\d{9}|\d{11,12}|3-\d{3}-\d{6})$/;
 
 export default function ForgotPasswordPage() {
-  const navigate = useNavigate();
-  const [step, setStep] = useState(1); // 1: pedir código, 2: restablecer contraseña
-  const [identifier, setIdentifier] = useState('');
-  const [token, setToken] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [devTokenHint, setDevTokenHint] = useState('');
-  const [infoMsg, setInfoMsg] = useState('');
+  const [email, setEmail] = useState('');
+  const [cedula, setCedula] = useState('');
+  const [captcha, setCaptcha] = useState({ token: '', svg: '' });
+  const [captchaAnswer, setCaptchaAnswer] = useState('');
+  const [captchaLoading, setCaptchaLoading] = useState(false);
+
+  const [sentInfo, setSentInfo] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const passwordRules = useMemo(() => evaluatePasswordRules(newPassword), [newPassword]);
-  const isStrong = passwordRules.every((r) => r.ok);
-
-  const handleRequestCode = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    setInfoMsg('');
-
-    if (!identifier.trim()) {
-      setErrorMsg('Ingresa tu cédula o correo electrónico registrado.');
-      return;
-    }
-
-    setSubmitting(true);
+  const loadCaptcha = useCallback(async () => {
+    setCaptchaLoading(true);
     try {
-      const res = await authApi.forgotPassword(identifier.trim());
-      setInfoMsg(res?.data?.message || 'Si la cuenta existe, generamos un código de recuperación.');
-      if (res?.data?.dev_reset_token) {
-        setDevTokenHint(res.data.dev_reset_token);
-      }
-      setStep(2);
-    } catch (err) {
-      setErrorMsg(err?.message || 'No se pudo procesar la solicitud. Intenta nuevamente.');
+      const res = await authApi.getCaptcha();
+      setCaptcha({
+        token: res?.data?.captcha_token || '',
+        svg: res?.data?.image_svg || '',
+      });
+      setCaptchaAnswer('');
+    } catch {
+      // ignore
     } finally {
-      setSubmitting(false);
+      setCaptchaLoading(false);
     }
-  };
+  }, []);
 
-  const handleReset = async (e) => {
+  useEffect(() => {
+    loadCaptcha();
+  }, [loadCaptcha]);
+
+  const handleRequestReset = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
-    if (!token.trim() || token.trim().length < 10) {
-      setErrorMsg('Ingresa el código de recuperación recibido.');
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanCedula = cedula.trim().replace(/\s+/g, '');
+
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      setErrorMsg('Ingresa un correo electrónico válido registrado en tu cuenta.');
       return;
     }
-    if (!isStrong) {
-      setErrorMsg('La nueva contraseña debe cumplir todos los requisitos de seguridad.');
+    if (!CEDULA_REGEX.test(cleanCedula)) {
+      setErrorMsg('Ingresa tu cédula de Costa Rica registrada (ej. 1-1425-0892 o 114250892) para verificar tu identidad.');
+      return;
+    }
+    if (!captchaAnswer.trim()) {
+      setErrorMsg('Completa la verificación de seguridad (CAPTCHA de sumas) para continuar.');
       return;
     }
 
     setSubmitting(true);
     try {
-      await authApi.resetPassword({
-        identifier: identifier.trim(),
-        token: token.trim(),
-        new_password: newPassword,
+      const res = await authApi.forgotPassword({
+        email: cleanEmail,
+        cedula: cleanCedula,
+        captcha_token: captcha.token,
+        captcha_answer: captchaAnswer.trim(),
       });
-      navigate('/login', {
-        replace: true,
-        state: { message: 'Contraseña actualizada correctamente. Ya puedes iniciar sesión.' },
+      setSentInfo({
+        message:
+          res?.data?.message ||
+          `Enviamos un enlace de recuperación a ${cleanEmail}. Revisa tu correo y sigue el enlace para cambiar tu contraseña.`,
+        email: cleanEmail,
+        devResetUrl: res?.data?.dev_reset_url || null,
       });
     } catch (err) {
-      setErrorMsg(err?.message || 'El código es inválido o expiró. Solicita uno nuevo.');
+      setErrorMsg(err?.message || 'No se pudo procesar tu solicitud. Verifica tus datos e intenta de nuevo.');
+      loadCaptcha();
     } finally {
       setSubmitting(false);
     }
@@ -77,12 +91,12 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthLayout
-      badge="Recuperación de Acceso"
-      title={step === 1 ? 'Recupera tu contraseña' : 'Define tu nueva contraseña'}
+      badge="Recuperación Segura · Ley N.º 8968"
+      title={sentInfo ? 'Revisa tu correo electrónico' : 'Recupera tu contraseña'}
       subtitle={
-        step === 1
-          ? 'Ingresa tu cédula o correo electrónico y generaremos un código seguro para restablecer tu acceso.'
-          : 'Ingresa el código de recuperación y elige una contraseña nueva.'
+        sentInfo
+          ? 'Te enviamos un enlace privado y temporal para definir una nueva contraseña.'
+          : 'Confirma tu correo electrónico registrado, tu cédula y la suma de seguridad para enviarte el enlace de recuperación.'
       }
       footer={
         <span>
@@ -93,65 +107,6 @@ export default function ForgotPasswordPage() {
         </span>
       }
     >
-      {infoMsg && (
-        <div
-          role="status"
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '0.6rem',
-            padding: '0.85rem 1rem',
-            borderRadius: '14px',
-            backgroundColor: 'rgba(13, 148, 136, 0.08)',
-            border: '1px solid rgba(13, 148, 136, 0.24)',
-            color: '#0F766E',
-            fontSize: '0.85rem',
-            marginBottom: '1rem',
-          }}
-        >
-          <CheckCircle2 size={17} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
-          <span>{infoMsg}</span>
-        </div>
-      )}
-
-      {devTokenHint && step === 2 && (
-        <div
-          style={{
-            padding: '0.75rem 0.9rem',
-            borderRadius: '12px',
-            backgroundColor: '#F8FAFC',
-            border: '1px dashed rgba(13, 148, 136, 0.38)',
-            marginBottom: '1rem',
-            fontSize: '0.78rem',
-            color: '#334155',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '0.6rem',
-          }}
-        >
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            Código de prueba: <strong>{devTokenHint}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => setToken(devTokenHint)}
-            style={{
-              border: 'none',
-              backgroundColor: 'rgba(13, 148, 136, 0.14)',
-              color: '#0F766E',
-              borderRadius: '8px',
-              padding: '0.32rem 0.65rem',
-              fontSize: '0.74rem',
-              fontWeight: 600,
-              flexShrink: 0,
-            }}
-          >
-            Usar código
-          </button>
-        </div>
-      )}
-
       {errorMsg && (
         <div
           role="alert"
@@ -162,10 +117,11 @@ export default function ForgotPasswordPage() {
             padding: '0.85rem 1rem',
             borderRadius: '14px',
             backgroundColor: 'rgba(239, 68, 68, 0.08)',
-            border: '1px solid rgba(239, 68, 68, 0.24)',
+            border: '1px solid rgba(239, 68, 68, 0.25)',
             color: '#B91C1C',
-            fontSize: '0.85rem',
+            fontSize: '0.84rem',
             marginBottom: '1rem',
+            lineHeight: 1.45,
           }}
         >
           <AlertCircle size={17} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
@@ -173,86 +129,155 @@ export default function ForgotPasswordPage() {
         </div>
       )}
 
-      {step === 1 ? (
-        <form onSubmit={handleRequestCode} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
-          <div>
-            <label htmlFor="fp-identifier" style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.4rem' }}>
-              Cédula o correo electrónico
-            </label>
-            <input
-              id="fp-identifier"
-              type="text"
-              autoComplete="username"
-              placeholder="1-1425-0892 o nombre@ejemplo.cr"
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              className="higea-input"
-              required
-            />
-          </div>
-
-          <button type="submit" disabled={submitting} className="btn-primary" style={{ width: '100%' }}>
-            {submitting ? 'Generando código...' : 'Solicitar código de recuperación'}
-            {!submitting && <ArrowRight size={17} />}
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={handleReset} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div>
-            <label htmlFor="fp-token" style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.4rem' }}>
-              Código de recuperación
-            </label>
-            <input
-              id="fp-token"
-              type="text"
-              placeholder="Pega el código recibido"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              className="higea-input"
-              required
-            />
-          </div>
-
-          <div>
-            <label htmlFor="fp-pass" style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.4rem' }}>
-              Nueva contraseña
-            </label>
-            <input
-              id="fp-pass"
-              type="password"
-              autoComplete="new-password"
-              placeholder="Crea una nueva contraseña segura"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="higea-input"
-              required
-            />
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.5rem' }}>
-              {passwordRules.map((rule) => (
-                <span
-                  key={rule.key}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.25rem',
-                    fontSize: '0.71rem',
-                    fontWeight: 500,
-                    padding: '0.2rem 0.5rem',
-                    borderRadius: '999px',
-                    backgroundColor: rule.ok ? 'rgba(13, 148, 136, 0.12)' : '#F1F5F9',
-                    color: rule.ok ? '#0F766E' : '#64748B',
-                  }}
-                >
-                  <Check size={11} strokeWidth={2.6} style={{ opacity: rule.ok ? 1 : 0.35 }} />
-                  {rule.label}
-                </span>
-              ))}
+      {sentInfo ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div
+            role="status"
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '0.7rem',
+              padding: '1rem 1.05rem',
+              borderRadius: '16px',
+              backgroundColor: 'rgba(13, 148, 136, 0.09)',
+              border: '1px solid rgba(13, 148, 136, 0.26)',
+              color: '#0F766E',
+              fontSize: '0.87rem',
+              lineHeight: 1.55,
+            }}
+          >
+            <CheckCircle2 size={20} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+            <div>
+              <strong style={{ display: 'block', marginBottom: '0.25rem' }}>Solicitud verificada</strong>
+              <span>{sentInfo.message}</span>
             </div>
           </div>
 
-          <button type="submit" disabled={submitting} className="btn-primary" style={{ width: '100%' }}>
-            <KeyRound size={16} />
-            {submitting ? 'Actualizando...' : 'Guardar nueva contraseña'}
+          {sentInfo.devResetUrl && (
+            <div
+              style={{
+                padding: '0.85rem 1rem',
+                borderRadius: '14px',
+                backgroundColor: '#F8FAFC',
+                border: '1px dashed rgba(13, 148, 136, 0.4)',
+                fontSize: '0.8rem',
+                color: '#334155',
+              }}
+            >
+              <strong>Enlace directo (entorno de pruebas):</strong>
+              <div style={{ marginTop: '0.35rem', wordBreak: 'break-all' }}>
+                <a href={sentInfo.devResetUrl} style={{ color: '#0D9488', fontWeight: 700 }}>
+                  Abrir página de recuperación ahora
+                </a>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setSentInfo(null);
+              loadCaptcha();
+            }}
+            className="btn-ghost-light"
+            style={{ width: '100%', justifyContent: 'center', padding: '0.75rem' }}
+          >
+            Enviar otro enlace
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={handleRequestReset} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
+          <div>
+            <label
+              htmlFor="fp-email"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.35rem' }}
+            >
+              <Mail size={14} color="#0D9488" /> Correo electrónico registrado
+            </label>
+            <input
+              id="fp-email"
+              type="email"
+              autoComplete="email"
+              placeholder="tu.correo@ejemplo.cr"
+              className="higea-input"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="fp-cedula"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.35rem' }}
+            >
+              <CreditCard size={14} color="#0D9488" /> Cédula registrada (confirmación de identidad)
+            </label>
+            <input
+              id="fp-cedula"
+              type="text"
+              placeholder="Ej. 1-1425-0892 o 114250892"
+              className="higea-input"
+              value={cedula}
+              onChange={(e) => setCedula(e.target.value)}
+            />
+          </div>
+
+          {/* Mismo CAPTCHA de sumas que login y registro */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            <label
+              htmlFor="fp-captcha"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.32rem', fontSize: '0.76rem', fontWeight: 700, color: '#334155' }}
+            >
+              <ShieldCheck size={14} color="#0D9488" /> Verificación de seguridad (anti-bots)
+            </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              {captcha.svg ? (
+                <img src={captcha.svg} alt="CAPTCHA de suma" style={{ height: '42px', borderRadius: '10px', flexShrink: 0 }} />
+              ) : (
+                <div style={{ width: '146px', height: '42px', borderRadius: '10px', backgroundColor: '#F0FDFA' }} />
+              )}
+              <button
+                type="button"
+                onClick={loadCaptcha}
+                disabled={captchaLoading}
+                aria-label="Cambiar suma de seguridad"
+                style={{
+                  width: '40px',
+                  height: '42px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(13, 148, 136, 0.25)',
+                  backgroundColor: '#FFFFFF',
+                  color: '#0F766E',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                  cursor: 'pointer',
+                }}
+              >
+                <RefreshCw size={15} className={captchaLoading ? 'animate-spin' : ''} />
+              </button>
+              <input
+                id="fp-captcha"
+                type="text"
+                inputMode="numeric"
+                className="higea-input"
+                style={{ flex: 1, height: '42px', padding: '0 0.75rem', fontWeight: 700 }}
+                placeholder="Resultado"
+                value={captchaAnswer}
+                onChange={(e) => setCaptchaAnswer(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-primary"
+            style={{ width: '100%', padding: '0.86rem 1.2rem', borderRadius: '14px', marginTop: '0.25rem' }}
+          >
+            {submitting ? 'Verificando y enviando enlace...' : 'Enviar enlace de recuperación'}
+            {!submitting && <ArrowRight size={17} />}
           </button>
         </form>
       )}

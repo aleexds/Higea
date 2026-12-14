@@ -102,14 +102,22 @@ router.post(
   authController.changePassword
 );
 
-router.post('/forgot-password', authStrictLimiter, validateIdentifierMiddleware, authController.forgotPassword);
+router.post(
+  '/forgot-password',
+  authStrictLimiter,
+  validateBody({
+    email: { required: true, type: 'string', email: true, maxLength: 150 },
+    cedula: { required: true, type: 'string', cedula: true },
+  }),
+  authController.forgotPassword
+);
 
 router.post(
   '/reset-password',
   authStrictLimiter,
-  validateIdentifierMiddleware,
   validateBody({
-    token: { required: true, type: 'string', minLength: 10 },
+    token: { required: true, type: 'string', minLength: 16 },
+    email: { required: false, type: 'string', email: true, maxLength: 150 },
     new_password: { required: true, type: 'string', strongPassword: true },
   }),
   authController.resetPassword
