@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth, getHomeRouteForRoles } from '../context/AuthContext';
 import HigeaLogo from './HigeaLogo';
 import AccessDeniedPage from '../pages/AccessDeniedPage';
+import { isPatientAppRuntime } from '../utils/appPlatform';
 
 function AuthLoadingScreen() {
   return (
@@ -90,7 +91,11 @@ export function PublicOnlyRoute({ children }) {
   }
 
   if (isAuthenticated && user) {
-    return <Navigate to={getHomeRouteForRoles(user.roles || [])} replace />;
+    const target = getHomeRouteForRoles(user.roles || []);
+    if (!isPatientAppRuntime() && target === '/patient') {
+      return <Navigate to="/open-app" replace state={{ mode: 'login', fullName: user.full_name || '' }} />;
+    }
+    return <Navigate to={target} replace />;
   }
 
   return children;
