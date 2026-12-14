@@ -221,7 +221,7 @@ async function login({ identifier, email, password }) {
 
 async function requestPasswordReset({ email, cedula }) {
   const normalizedEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : '';
-  const normalizedCedula = normalizeCedula(cedula);
+  const normalizedCedula = cedula ? normalizeCedulaCR(cedula) : '';
 
   if (!normalizedCedula) {
     throw new AppError(
