@@ -200,7 +200,7 @@ export default function PatientMobileAppPage() {
               onRefresh={loadOverview}
             />
           ) : activeTab === 'assistant' ? (
-            <PatientMobileAssistant user={user} />
+            <PatientMobileAssistant user={user} onDataMutated={loadOverview} />
           ) : (
             <PatientMobileProfile
               user={user}

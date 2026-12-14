@@ -14,7 +14,7 @@ import {
 import HigeaLogo from '../components/HigeaLogo';
 import { useAuth, getHomeRouteForRoles } from '../context/AuthContext';
 import { authApi } from '../services/api';
-import { WEB_REGISTER_URL } from '../utils/appPlatform';
+import { WEB_REGISTER_URL, isCapacitorNative } from '../utils/appPlatform';
 
 export default function PatientAppLoginPage() {
   const { isAuthenticated, user, login, completeTwoFactorLogin, logout } = useAuth();
@@ -134,7 +134,9 @@ export default function PatientAppLoginPage() {
   };
 
   const registerHref =
-    typeof window !== 'undefined' && window.location.protocol.startsWith('http')
+    !isCapacitorNative() &&
+    typeof window !== 'undefined' &&
+    window.location.protocol.startsWith('http')
       ? `${window.location.origin}/register`
       : WEB_REGISTER_URL;
 

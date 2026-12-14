@@ -11,6 +11,7 @@ import PublicEmergencyCardPage from '../pages/PublicEmergencyCardPage';
 import AdminClinicPage from '../pages/AdminClinicPage';
 import AccessDeniedPage from '../pages/AccessDeniedPage';
 import ProtectedRoute, { PublicOnlyRoute } from '../components/ProtectedRoute';
+import DesktopOnlyGuard from '../components/DesktopOnlyGuard';
 import { isPatientAppRuntime } from '../utils/appPlatform';
 
 export default function AppRoutes() {
@@ -70,9 +71,11 @@ export default function AppRoutes() {
         <Route
           path="/doctor/*"
           element={
-            <ProtectedRoute allowedRoles={['doctor']}>
-              <DoctorDashboardPage />
-            </ProtectedRoute>
+            <DesktopOnlyGuard panelName="Dashboard Médico">
+              <ProtectedRoute allowedRoles={['doctor']}>
+                <DoctorDashboardPage />
+              </ProtectedRoute>
+            </DesktopOnlyGuard>
           }
         />
         <Route
@@ -90,9 +93,11 @@ export default function AppRoutes() {
         <Route
           path="/admin/*"
           element={
-            <ProtectedRoute allowedRoles={['admin']}>
-              <AdminClinicPage />
-            </ProtectedRoute>
+            <DesktopOnlyGuard panelName="Panel de Administración">
+              <ProtectedRoute allowedRoles={['admin']}>
+                <AdminClinicPage />
+              </ProtectedRoute>
+            </DesktopOnlyGuard>
           }
         />
         <Route

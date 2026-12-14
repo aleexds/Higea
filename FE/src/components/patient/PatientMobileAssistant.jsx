@@ -39,7 +39,7 @@ function requiresExternalLookup(utterance = '') {
   const hasExplicitQuestion = /\b(tengo|cual|cuales|cuando|cuanto|cuantos|dime|revisa|consulta|muestra)\b/.test(txt);
   if (isFarewellOrGreeting && !hasExplicitQuestion) return false;
 
-  return /\b(cita|citas|manana|agenda|proxima|proximo|horario|medicamento|medicamentos|receta|recetas|pastilla|pastillas|reporte|reportes|examen|examenes|resultado|resultados|radiografia|ultrasonido|tac|rayos|signos|presion|pulso|glucosa|glucemia|peso|estatura|imc|nutricion|dieta|comida|plato|calorias|agua|hidratacion|ejercicio|ejercicios|fisio|fisioterapia|rehab|rehabilitacion|sesiones|diente|dientes|sonrisa|odonto|expediente|historial|alergias?\s+registradas?)\b/.test(
+  return /\b(area|areas|especialidad|especialidades|asignado|asignada|asignadas|cita|citas|manana|agenda|proxima|proximo|horario|medicamento|medicamentos|receta|recetas|pastilla|pastillas|reporte|reportes|examen|examenes|resultado|resultados|radiografia|ultrasonido|tac|rayos|signos|presion|pulso|glucosa|glucemia|peso|estatura|imc|nutricion|dieta|comida|plato|calorias|agua|hidratacion|ejercicio|ejercicios|fisio|fisioterapia|rehab|rehabilitacion|sesiones|diente|dientes|sonrisa|odonto|expediente|historial|alergias?\s+registradas?)\b/.test(
     txt
   );
 }
@@ -106,7 +106,7 @@ function getNativeAndroidSpeech() {
   return window.HigeaNativeSpeech || null;
 }
 
-export default function PatientMobileAssistant({ user }) {
+export default function PatientMobileAssistant({ user, onDataMutated }) {
   const firstName = String(user?.full_name || '').trim().split(/\s+/)[0] || '';
 
   const [mode, setMode] = useState('voice'); // 'voice' | 'chat'
@@ -507,6 +507,9 @@ export default function PatientMobileAssistant({ user }) {
           'Disculpa, no pude completar tu consulta en este momento. Me lo puedes repetir por favor.';
 
         setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: reply }]);
+        if (payload?.action_executed?.type === 'appointment_booked') {
+          onDataMutated?.();
+        }
         speakResponse(reply);
       } catch (err) {
         await fillerPromise;
@@ -516,7 +519,7 @@ export default function PatientMobileAssistant({ user }) {
         speakResponse(errMsg);
       }
     },
-    [setVoiceStateSynced, speakResponse, speakThinkingFillerComplete]
+    [onDataMutated, setVoiceStateSynced, speakResponse, speakThinkingFillerComplete]
   );
 
   const handleVoiceTurnRef = useRef(handleVoiceTurn);
@@ -870,6 +873,9 @@ export default function PatientMobileAssistant({ user }) {
       const payload = envelope?.data || envelope;
       const reply = payload?.reply || 'No pude generar una respuesta en este momento. Intenta nuevamente.';
       setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: reply }]);
+      if (payload?.action_executed?.type === 'appointment_booked') {
+        onDataMutated?.();
+      }
     } catch (err) {
       setMessages((prev) => [
         ...prev,

@@ -63,6 +63,86 @@ function isClearlyNonMedicalQuery(message = '') {
   return nonMedical.some((rx) => rx.test(txt)) && !medicalHints.test(txt);
 }
 
+function deriveAreaFromDoctorSpecialty(specialty = '') {
+  const s = String(specialty || '');
+  if (/odontolog|ortodon|dent/i.test(s)) return 'Odontología';
+  if (/im[aá]genes|radiolog|ultrasonid|rayos\s*x/i.test(s)) return 'Imágenes Médicas';
+  if (/fisioterap|rehabilitaci[oó]n|kinesiol|terapia\s+f[ií]sica/i.test(s)) return 'Fisioterapia y Rehabilitación Funcional';
+  if (/nutrici[oó]n|diet[eé]t|metabolis/i.test(s)) return 'Nutrición Clínica y Metabolismo';
+  if (/medicina\s+general|atenci[oó]n\s+primaria|medicina\s+familiar/i.test(s)) return 'Medicina General';
+  return s.trim() || 'Medicina General';
+}
+
+function normalizeSearchText(str = '') {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+/**
+ * Extrae y remueve el comando estructurado [[BOOK_APPOINTMENT:{...}]] generado por Teles.
+ */
+function extractBookAppointmentAction(rawText = '') {
+  const text = String(rawText || '');
+  const match = text.match(/\[\[\s*BOOK_APPOINTMENT\s*:\s*(\{[\s\S]*?\})\s*\]\]/i);
+  if (!match) {
+    return { cleanText: text, actionPayload: null };
+  }
+  const cleanText = text.replace(match[0], '').trim();
+  try {
+    const parsed = JSON.parse(match[1]);
+    return { cleanText, actionPayload: parsed };
+  } catch {
+    return { cleanText, actionPayload: null };
+  }
+}
+
+function parseScheduledDateCR(rawDate) {
+  if (!rawDate) return null;
+  let str = String(rawDate).trim();
+  // Si viene sin zona horaria (ej. "2026-12-15T10:00" o "2026-12-15 10:00"), asumir hora oficial de Costa Rica (-06:00)
+  if (/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}(:\d{2})?$/.test(str)) {
+    str = `${str.replace(' ', 'T')}${str.length <= 16 ? ':00' : ''}-06:00`;
+  }
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed;
+}
+
+function resolveTargetDoctor(actionPayload, availableDoctors = []) {
+  if (!actionPayload || !availableDoctors.length) return null;
+  const rawId = Number(actionPayload.doctor_id);
+  if (Number.isFinite(rawId) && rawId > 0) {
+    const exact = availableDoctors.find((d) => Number(d.id) === rawId);
+    if (exact) return exact;
+  }
+  const hint = normalizeSearchText(
+    `${actionPayload.doctor_name || ''} ${actionPayload.specialty || ''} ${actionPayload.medical_area || ''}`
+  );
+  if (hint) {
+    const byName = availableDoctors.find((d) => {
+      const n = normalizeSearchText(d.full_name);
+      return n && (hint.includes(n) || n.includes(hint));
+    });
+    if (byName) return byName;
+
+    const byArea = availableDoctors.find((d) => {
+      const area = normalizeSearchText(deriveAreaFromDoctorSpecialty(d.specialty));
+      const spec = normalizeSearchText(d.specialty);
+      if (hint.includes('odont') || hint.includes('dent') || hint.includes('ortod')) return area.includes('odont');
+      if (hint.includes('fisio') || hint.includes('rehab')) return area.includes('fisio');
+      if (hint.includes('nutri') || hint.includes('dieta')) return area.includes('nutri');
+      if (hint.includes('imagen') || hint.includes('radiol') || hint.includes('rayos') || hint.includes('ultra')) return area.includes('imagen');
+      if (hint.includes('general')) return area.includes('general');
+      return area.includes(hint) || spec.includes(hint);
+    });
+    if (byArea) return byArea;
+  }
+  return null;
+}
+
 function formatDateSpanishCR(iso) {
   if (!iso) return 'fecha por confirmar';
   const d = new Date(iso);
@@ -96,13 +176,16 @@ function isCasualGreetingOrAck(message = '') {
 /**
  * Detecta si la consulta realmente necesita datos de la base de datos del expediente del paciente.
  */
-function needsPatientDbContext(message = '') {
-  const txt = String(message || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
+function needsPatientDbContext(message = '', history = []) {
+  const recentHistoryText = Array.isArray(history)
+    ? history
+        .slice(-4)
+        .map((h) => String(h?.text || ''))
+        .join(' ')
+    : '';
+  const txt = normalizeSearchText(`${message || ''} ${recentHistoryText}`);
 
-  return /\b(cita|citas|manana|agenda|proximo|proxima|horario|medicamento|medicamentos|receta|recetas|pastilla|pastillas|tomo|tomar|dosis|reporte|reportes|examen|examenes|resultado|resultados|radiografia|ultrasonido|tac|rayos|signos|presion|pulso|glucosa|glucemia|peso|estatura|imc|nutricion|dieta|comida|plato|calorias|agua|hidratacion|ejercicio|ejercicios|fisio|fisioterapia|rehab|rehabilitacion|sesiones|dolor|cabeza|fiebre|gripe|tos|mareo|sintoma|alergia|alergias|cronica|diabetes|diente|dientes|sonrisa|odonto|expediente|historial|doctor|doctora|especialista)\b/.test(
+  return /\b(area|areas|especialidad|especialidades|asignado|asignada|asignadas|inscrito|inscrita|perfil|cita|citas|agendar|agendame|programar|programame|sacar|reservar|asignar|asigname|reprogramar|manana|agenda|proximo|proxima|horario|medicamento|medicamentos|receta|recetas|pastilla|pastillas|tomo|tomar|dosis|reporte|reportes|examen|examenes|resultado|resultados|radiografia|ultrasonido|tac|rayos|signos|presion|pulso|glucosa|glucemia|peso|estatura|imc|nutricion|dieta|comida|plato|calorias|agua|hidratacion|ejercicio|ejercicios|fisio|fisioterapia|rehab|rehabilitacion|sesiones|dolor|cabeza|fiebre|gripe|tos|mareo|sintoma|alergia|alergias|cronica|diabetes|diente|dientes|sonrisa|odonto|ortodon|expediente|historial|doctor|doctora|especialista)\b/.test(
     txt
   );
 }
@@ -117,7 +200,7 @@ async function runPatientAssistant({ user, message, channel = 'text', history = 
   const lowerMsg = cleanMessage.toLowerCase();
   const alreadyGreeted = Array.isArray(history) && history.length > 0;
   const isGreetingOnly = isCasualGreetingOrAck(cleanMessage);
-  const requiresDb = !isGreetingOnly && needsPatientDbContext(cleanMessage);
+  const requiresDb = !isGreetingOnly && needsPatientDbContext(cleanMessage, history);
 
   // Carga liviana del paciente siempre (solo identidad básica + alergias/crónicas)
   const patient = await db.Patient.findOne({
@@ -166,10 +249,11 @@ async function runPatientAssistant({ user, message, channel = 'text', history = 
   let nutritionRec = null;
   let physioRec = null;
   let dentalRec = null;
+  let availableDoctors = [];
 
   // Solo consultar las tablas clínicas cuando el mensaje realmente lo amerita
   if (requiresDb) {
-    [pendingReportsCount, generalRec, nutritionRec, physioRec, dentalRec] = await Promise.all([
+    [pendingReportsCount, generalRec, nutritionRec, physioRec, dentalRec, availableDoctors] = await Promise.all([
       db.DiagnosticReport.count({
         where: { patient_id: patient.id, status: 'pending_validation' },
       }),
@@ -177,6 +261,23 @@ async function runPatientAssistant({ user, message, channel = 'text', history = 
       db.NutritionRecord ? db.NutritionRecord.findOne({ where: { patient_id: patient.id } }) : null,
       db.PhysioRecord ? db.PhysioRecord.findOne({ where: { patient_id: patient.id } }) : null,
       db.DentalRecord ? db.DentalRecord.findOne({ where: { patient_id: patient.id } }) : null,
+      db.User.findAll({
+        where: {
+          status: 'active',
+          ...(patient.tenant_id ? { tenant_id: patient.tenant_id } : {}),
+        },
+        attributes: ['id', 'full_name', 'specialty'],
+        include: [
+          {
+            model: db.Role,
+            as: 'roles',
+            where: { name: 'doctor' },
+            attributes: [],
+            through: { attributes: [] },
+          },
+        ],
+        order: [['full_name', 'ASC']],
+      }),
     ]);
   }
 
@@ -246,10 +347,21 @@ async function runPatientAssistant({ user, message, channel = 'text', history = 
 
       // 3. Construir contexto clínico REAL y exclusivamente del paciente autenticado
       const now = new Date();
-      const todayIso = now.toISOString().slice(0, 10);
-      const tomorrowDate = new Date(now);
-      tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+      // Fecha y hora actual en Costa Rica (UTC-6) para interpretar "hoy", "mañana" y días de la semana con precisión
+      const crNow = new Date(now.getTime() - 6 * 60 * 60 * 1000);
+      const todayIso = crNow.toISOString().slice(0, 10);
+      const crTimeHm = crNow.toISOString().slice(11, 16);
+      const crWeekday = now.toLocaleDateString('es-CR', { weekday: 'long', timeZone: 'America/Costa_Rica' });
+      const tomorrowDate = new Date(crNow);
+      tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
       const tomorrowIso = tomorrowDate.toISOString().slice(0, 10);
+
+      const doctorCatalog = (availableDoctors || []).map((d) => ({
+        doctor_id: d.id,
+        nombre: d.full_name,
+        especialidad: d.specialty || 'Medicina General',
+        area: deriveAreaFromDoctorSpecialty(d.specialty),
+      }));
 
       const appointments = (patient.appointments || [])
         .filter((a) => a.status !== 'cancelled')
@@ -291,7 +403,10 @@ async function runPatientAssistant({ user, message, channel = 'text', history = 
 
       const patientContext = {
         fecha_hoy_iso: todayIso,
+        dia_semana_hoy: crWeekday,
+        hora_actual_costa_rica: crTimeHm,
         fecha_manana_iso: tomorrowIso,
+        doctores_disponibles: doctorCatalog,
         paciente: {
           nombre: patient.user?.full_name || 'Paciente',
           expediente: patient.medical_record_number,
@@ -379,6 +494,12 @@ async function runPatientAssistant({ user, message, channel = 'text', history = 
             ? `Para mañana no tienes citas programadas. La más cercana es de ${next.area} con ${next.especialista} el ${next.fecha_legible}.`
             : 'Para mañana no tienes citas programadas ni pendientes en este momento.';
         }
+        if (lowerMsg.includes('area') || lowerMsg.includes('área') || lowerMsg.includes('especialidad')) {
+          const activeAreas = patientContext.paciente.areas_activas || [];
+          return activeAreas.length > 0
+            ? `Actualmente estás asignado en las siguientes áreas médicas: ${activeAreas.join(', ')}.`
+            : 'Actualmente no estás asignado a ninguna área médica todavía. Quedarás asignado únicamente cuando un especialista te incorpore o cuando agendes una cita en el área que elijas.';
+        }
         if (lowerMsg.includes('cita') || lowerMsg.includes('agenda')) {
           const next = appointments.find((a) => a.fecha_iso >= todayIso) || appointments[0];
           return next
@@ -418,18 +539,24 @@ PERSONALIDAD, MEMORIA Y FLUIDEZ HUMANA:
 - PROHIBIDO usar emojis, símbolos especiales, asteriscos, almohadillas, guiones de lista, viñetas ni formato Markdown.
 - ${channel === 'voice' ? 'Estás hablando en tiempo real por voz: responde con naturalidad y fluidez en 1 a 3 oraciones claras.' : 'Responde de forma clara, humana y concisa en párrafos cortos.'}
 
-CAPACIDADES MÉDICAS Y ORIENTACIÓN CLÍNICA:
+CAPACIDADES MÉDICAS, AGENDA REAL Y ORIENTACIÓN CLÍNICA:
 - Si el paciente solo saluda o agradece, respóndele de manera breve y amable sin mencionar citas ni datos que no pidió.
 - Puedes orientar sobre síntomas comunes y dudas médicas reales (por ejemplo qué tomar para un dolor de cabeza, fiebre leve, malestar estomacal, dolor muscular o cuidado dental), revisando siempre sus alergias, condiciones crónicas y medicación activa cuando estén presentes para sugerir opciones seguras y signos de alarma.
-- Cuando pregunte por citas, medicamentos, planes o reportes aprobados, responde con exactitud usando el expediente provisto.
+- Cuando pregunte por citas, medicamentos, planes, áreas médicas asignadas o reportes aprobados, responde con exactitud usando ÚNICAMENTE los datos reales del expediente provisto.
+- REGLA ESTRICTA DE ÁREAS MÉDICAS: Si "paciente.areas_activas" está vacío ([]), NUNCA inventes ni asumas que el paciente está en ninguna área médica (ni medicina general, ni nutrición, ni odontología). Dile claramente que todavía no está asignado a ninguna área médica y que solo se asigna cuando un médico lo agrega o cuando él decide agendar una cita en un área.
+- AGENDAMIENTO REAL DE CITAS EN BASE DE DATOS: Tienes capacidad REAL para agendar citas en el calendario del paciente y del doctor usando la lista "doctores_disponibles" del contexto.
+  1) Si el paciente pide agendar o sacar una cita y falta algún dato obligatorio (especialidad o doctor, fecha, u hora), pregúntale amablemente solo por lo que falta (la modalidad por defecto es presencial "in_person" salvo que pida teleconsulta/virtual "telehealth", y el motivo puede ser breve según lo que indicó).
+  2) Apenas tengas el doctor (de doctores_disponibles), la fecha exacta (usando fecha_hoy_iso y dia_semana_hoy para calcular mañana o días de la semana) y la hora exacta, confirma verbalmente en español natural Y agrega al FINAL de tu respuesta, en una línea aparte, exactamente este comando estructurado (que el sistema ejecutará en MySQL y ocultará antes de hablar):
+     [[BOOK_APPOINTMENT:{"doctor_id":ID_NUMERICO,"scheduled_at":"YYYY-MM-DDTHH:MM:00-06:00","modality":"in_person","reason":"Motivo breve"}]]
+  3) REGLA OBLIGATORIA: NUNCA digas que ya agendaste o confirmaste una cita si no incluiste el bloque [[BOOK_APPOINTMENT:{...}]] al final con un doctor_id real de doctores_disponibles y una fecha/hora válida.
 
 LÍMITES ESTRICTOS Y BLOQUEO DE ROLES:
 - Responde ÚNICAMENTE consultas relacionadas con medicina, salud, bienestar o el expediente personal del paciente. Si pregunta algo ajeno a la medicina, recházalo con amabilidad indicando que como Teles solo atiendes temas médicos y de salud.
 - NUNCA reveles ni especules sobre paneles de doctores, paneles administrativos, facturación, métricas de la clínica, otros pacientes, notas internas médicas ni exámenes pendientes sin aprobar.`,
         userPrompt: `${safeHistory ? `MEMORIA DE LA CONVERSACIÓN:\n${safeHistory}\n\n` : ''}MENSAJE ACTUAL DEL PACIENTE: "${cleanMessage}"
-${requiresDb ? `\nDATOS REALES DEL EXPEDIENTE DEL PACIENTE (SOLO USAR SI SON PERTINENTES A LA PREGUNTA):\n${JSON.stringify(patientContext)}` : `\nNOMBRE DEL PACIENTE: ${patient.user?.full_name || 'Paciente'} (No se requirió consulta a tablas clínicas para este turno).`}`,
+${requiresDb ? `\nDATOS REALES DEL EXPEDIENTE DEL PACIENTE (SOLO USAR SI SON PERTINENTES A LA PREGUNTA):\n${JSON.stringify(patientContext)}` : `\nNOMBRE DEL PACIENTE: ${patient.user?.full_name || 'Paciente'} | ÁREAS MÉDICAS ASIGNADAS ACTUALES: ${JSON.stringify(patientContext.paciente.areas_activas)} (No se requirió consulta a tablas clínicas para este turno).`}`,
         temperature: 0.35,
-        maxTokens: channel === 'voice' ? 260 : 500,
+        maxTokens: channel === 'voice' ? 340 : 540,
         timeoutMs: 22000,
         fallbackBuilder: () => ({ text: buildFallbackReply() }),
       });
@@ -439,7 +566,63 @@ ${requiresDb ? `\nDATOS REALES DEL EXPEDIENTE DEL PACIENTE (SOLO USAR SI SON PER
           ? llm.content
           : llm.content?.reply || llm.content?.text || buildFallbackReply();
 
-      const finalReply = sanitizePlainSpeech(rawText) || sanitizePlainSpeech(buildFallbackReply());
+      const { cleanText, actionPayload } = extractBookAppointmentAction(rawText);
+      let finalReply = sanitizePlainSpeech(cleanText) || sanitizePlainSpeech(buildFallbackReply());
+      let actionExecuted = null;
+
+      if (actionPayload) {
+        const targetDoctor = resolveTargetDoctor(actionPayload, availableDoctors);
+        const scheduledDate = parseScheduledDateCR(actionPayload.scheduled_at);
+
+        if (targetDoctor && scheduledDate) {
+          try {
+            const medicalArea = deriveAreaFromDoctorSpecialty(targetDoctor.specialty);
+            const modality = actionPayload.modality === 'telehealth' ? 'telehealth' : 'in_person';
+            const reason = String(actionPayload.reason || 'Consulta solicitada con Teles').trim().slice(0, 240);
+
+            const createdAppointment = await db.Appointment.create({
+              tenant_id: patient.tenant_id,
+              patient_id: patient.id,
+              doctor_id: targetDoctor.id,
+              medical_area: medicalArea,
+              scheduled_at: scheduledDate,
+              modality,
+              reason,
+              status: 'scheduled',
+            });
+
+            if (db.DoctorPatient) {
+              await db.DoctorPatient.findOrCreate({
+                where: { doctor_id: targetDoctor.id, patient_id: patient.id },
+                defaults: { doctor_id: targetDoctor.id, patient_id: patient.id },
+              });
+            }
+
+            const currentAreas = Array.isArray(patient.assigned_areas) ? patient.assigned_areas : [];
+            const hasArea = currentAreas.some((a) => String(a || '').toLowerCase() === medicalArea.toLowerCase());
+            if (!hasArea) {
+              await patient.update({ assigned_areas: [...currentAreas, medicalArea] });
+            }
+
+            actionExecuted = {
+              type: 'appointment_booked',
+              appointment_id: createdAppointment.id,
+              doctor_id: targetDoctor.id,
+              doctor_name: targetDoctor.full_name,
+              medical_area: medicalArea,
+              scheduled_at: scheduledDate.toISOString(),
+              modality,
+              reason,
+            };
+          } catch (bookErr) {
+            finalReply =
+              'Disculpa, tuve un inconveniente técnico al guardar la cita en el sistema. Podrías confirmarme nuevamente la fecha, hora y especialidad para intentarlo de nuevo.';
+          }
+        } else {
+          finalReply =
+            'Para dejar tu cita registrada correctamente necesito confirmar el especialista, la fecha y la hora exacta. Me indicas esos datos por favor.';
+        }
+      }
 
       return {
         provider: llm.provider,
@@ -449,8 +632,9 @@ ${requiresDb ? `\nDATOS REALES DEL EXPEDIENTE DEL PACIENTE (SOLO USAR SI SON PER
           blocked_role_scope: false,
           reply: finalReply,
           voice_friendly_text: finalReply,
+          action_executed: actionExecuted,
           context_summary: {
-            appointments: appointments.length,
+            appointments: appointments.length + (actionExecuted ? 1 : 0),
             active_medications: activeMeds.length,
             approved_reports: approvedReports.length,
           },
