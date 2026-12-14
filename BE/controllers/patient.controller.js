@@ -296,16 +296,84 @@ function deriveAreaFromDoctorSpecialty(specialty = '') {
   return s.trim() || 'Medicina General';
 }
 
+function normalizeAreaText(str = '') {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+async function getAuthorizedDoctorsForPatient(patient) {
+  const assignedAreas = Array.isArray(patient.assigned_areas) ? patient.assigned_areas : [];
+  const normalizedAreas = assignedAreas.map((a) => normalizeAreaText(a)).filter(Boolean);
+
+  let assignedDoctorIds = new Set();
+  if (db.DoctorPatient) {
+    const links = await db.DoctorPatient.findAll({
+      where: { patient_id: patient.id },
+      attributes: ['doctor_id'],
+    });
+    assignedDoctorIds = new Set(links.map((l) => Number(l.doctor_id)).filter(Boolean));
+  }
+
+  if (assignedDoctorIds.size === 0 && normalizedAreas.length === 0) {
+    return [];
+  }
+
+  const allDoctors = await db.User.findAll({
+    where: {
+      status: 'active',
+      ...(patient.tenant_id ? { tenant_id: patient.tenant_id } : {}),
+    },
+    attributes: ['id', 'full_name', 'specialty', 'license_number'],
+    include: [
+      {
+        model: db.Role,
+        as: 'roles',
+        where: { name: 'doctor' },
+        attributes: [],
+        through: { attributes: [] },
+        required: true,
+      },
+    ],
+    order: [['full_name', 'ASC']],
+  });
+
+  if (assignedDoctorIds.size > 0) {
+    return allDoctors.filter((d) => assignedDoctorIds.has(Number(d.id)));
+  }
+
+  return allDoctors.filter((d) => {
+    const docArea = normalizeAreaText(deriveAreaFromDoctorSpecialty(d.specialty));
+    return normalizedAreas.some(
+      (area) =>
+        area === docArea ||
+        area.includes(docArea) ||
+        docArea.includes(area) ||
+        (area.includes('odont') && docArea.includes('odont')) ||
+        (area.includes('fisio') && docArea.includes('fisio')) ||
+        (area.includes('nutri') && docArea.includes('nutri')) ||
+        (area.includes('imagen') && docArea.includes('imagen')) ||
+        (area.includes('general') && docArea.includes('general'))
+    );
+  });
+}
+
 async function requestAppointment(req, res, next) {
   try {
     const patient = await findOwnPatient(req.user.id);
     const { doctor_id, scheduled_at, modality, reason } = req.body;
 
-    const targetDoctor = await db.User.findByPk(Number(doctor_id), {
-      attributes: ['id', 'full_name', 'specialty'],
-    });
+    const authorizedDoctors = await getAuthorizedDoctorsForPatient(patient);
+    const targetDoctor = authorizedDoctors.find((d) => Number(d.id) === Number(doctor_id));
+
     if (!targetDoctor) {
-      throw new AppError('El especialista seleccionado no existe.', 404, 'DOCTOR_NOT_FOUND');
+      throw new AppError(
+        'Solo puedes solicitar citas con los médicos especialistas que tienes asignados en tu expediente.',
+        403,
+        'DOCTOR_NOT_ASSIGNED'
+      );
     }
 
     const medicalArea = deriveAreaFromDoctorSpecialty(targetDoctor.specialty);
@@ -318,25 +386,12 @@ async function requestAppointment(req, res, next) {
       scheduled_at,
       modality: modality || 'in_person',
       reason: reason.trim(),
-      status: 'scheduled',
+      status: 'scheduled', // Queda pendiente de confirmación por el especialista
     });
-
-    // Sincronizar automáticamente con el dashboard del especialista (cartera + áreas asignadas)
-    if (db.DoctorPatient) {
-      await db.DoctorPatient.findOrCreate({
-        where: { doctor_id: targetDoctor.id, patient_id: patient.id },
-        defaults: { doctor_id: targetDoctor.id, patient_id: patient.id },
-      });
-    }
-    const currentAreas = Array.isArray(patient.assigned_areas) ? patient.assigned_areas : [];
-    const hasArea = currentAreas.some((a) => String(a || '').toLowerCase() === medicalArea.toLowerCase());
-    if (!hasArea) {
-      await patient.update({ assigned_areas: [...currentAreas, medicalArea] });
-    }
 
     return res.status(201).json({
       success: true,
-      message: 'Solicitud de cita registrada y sincronizada con el especialista.',
+      message: 'Solicitud de cita enviada. Queda pendiente de confirmación por el especialista.',
       data: appointment,
     });
   } catch (err) {
@@ -347,24 +402,7 @@ async function requestAppointment(req, res, next) {
 async function getAvailableDoctors(req, res, next) {
   try {
     const patient = await findOwnPatient(req.user.id);
-    const doctors = await db.User.findAll({
-      where: {
-        status: 'active',
-        ...(patient.tenant_id ? { tenant_id: patient.tenant_id } : {}),
-      },
-      attributes: ['id', 'full_name', 'specialty', 'license_number'],
-      include: [
-        {
-          model: db.Role,
-          as: 'roles',
-          where: { name: 'doctor' },
-          attributes: [],
-          through: { attributes: [] },
-          required: true,
-        },
-      ],
-      order: [['full_name', 'ASC']],
-    });
+    const doctors = await getAuthorizedDoctorsForPatient(patient);
     return res.status(200).json({ success: true, data: doctors });
   } catch (err) {
     return next(err);
