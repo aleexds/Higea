@@ -220,12 +220,12 @@ async function login({ identifier, email, password }) {
 }
 
 async function requestPasswordReset({ email, cedula }) {
-  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const normalizedEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : '';
   const normalizedCedula = normalizeCedula(cedula);
 
-  if (!normalizedEmail || !normalizedCedula) {
+  if (!normalizedCedula) {
     throw new AppError(
-      'Debes ingresar el correo electrónico registrado y tu cédula para confirmar tu identidad.',
+      'Debes ingresar tu cédula registrada para confirmar tu identidad.',
       400,
       'MISSING_RECOVERY_FIELDS'
     );
@@ -233,7 +233,6 @@ async function requestPasswordReset({ email, cedula }) {
 
   const user = await db.User.findOne({
     where: {
-      email: normalizedEmail,
       cedula: { [Op.in]: buildCedulaCandidates(normalizedCedula) },
       status: 'active',
     },
@@ -241,9 +240,18 @@ async function requestPasswordReset({ email, cedula }) {
 
   if (!user) {
     throw new AppError(
-      'No encontramos una cuenta activa que coincida con ese correo y esa cédula registrados.',
+      'No encontramos una cuenta activa asociada a esa cédula registrada.',
       404,
       'ACCOUNT_NOT_MATCHED'
+    );
+  }
+
+  const destinationEmail = normalizedEmail || (user.email ? String(user.email).trim().toLowerCase() : '');
+  if (!destinationEmail) {
+    throw new AppError(
+      'Esta cuenta no tiene un correo guardado. Ingresa un correo electrónico donde quieras recibir el enlace de recuperación.',
+      400,
+      'MISSING_DESTINATION_EMAIL'
     );
   }
 
@@ -256,36 +264,31 @@ async function requestPasswordReset({ email, cedula }) {
     reset_token_expires_at: expiresAt,
   });
 
-  const resetUrl = `${emailService.getFrontendBaseUrl()}/reset-password?token=${encodeURIComponent(
-    rawToken
-  )}&email=${encodeURIComponent(user.email)}`;
+  const resetUrl = `${emailService.getFrontendBaseUrl()}/reset-password?token=${encodeURIComponent(rawToken)}`;
 
   const delivery = await emailService.sendPasswordResetEmail({
-    to: user.email,
+    to: destinationEmail,
     fullName: user.full_name,
     resetUrl,
   });
 
   return {
     message: delivery.sent
-      ? `Enviamos el enlace de recuperación a ${user.email}. Revisa tu bandeja de entrada o spam (válido por 30 minutos).`
-      : `Solicitud verificada para ${user.email}. Configura RESEND_API_KEY en el servidor para envío automático por correo.`,
+      ? `Enviamos el enlace de recuperación a ${destinationEmail}. Revisa tu bandeja de entrada o spam (válido por 30 minutos).`
+      : `Solicitud verificada para ${destinationEmail}. Configura BREVO_API_KEY o RESEND_API_KEY en el servidor para envío automático por correo.`,
     email_sent: delivery.sent,
     ...(process.env.NODE_ENV !== 'production' ? { dev_reset_url: resetUrl, expires_at: expiresAt } : {}),
   };
 }
 
-async function resetPassword({ email, token, new_password }) {
+async function resetPassword({ token, new_password }) {
   const tokenHash = crypto.createHash('sha256').update(String(token || '').trim()).digest('hex');
-  const where = {
-    reset_token_hash: tokenHash,
-    status: 'active',
-  };
-  if (email && String(email).trim()) {
-    where.email = String(email).trim().toLowerCase();
-  }
-
-  const user = await db.User.findOne({ where });
+  const user = await db.User.findOne({
+    where: {
+      reset_token_hash: tokenHash,
+      status: 'active',
+    },
+  });
 
   if (
     !user ||

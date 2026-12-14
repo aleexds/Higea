@@ -106,8 +106,8 @@ router.post(
   '/forgot-password',
   authStrictLimiter,
   validateBody({
-    email: { required: true, type: 'string', email: true, maxLength: 150 },
     cedula: { required: true, type: 'string', cedula: true },
+    email: { required: false, type: 'string', email: true, maxLength: 150 },
   }),
   authController.forgotPassword
 );
