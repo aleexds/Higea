@@ -222,13 +222,10 @@ async function me(req, res, next) {
 
 async function forgotPassword(req, res, next) {
   try {
-    const captchaCheck = captchaService.verifyCaptcha({
-      token: req.body?.captcha_token,
-      answer: req.body?.captcha_answer,
+    verifyCaptchaChallenge({
+      captcha_token: req.body?.captcha_token,
+      captcha_answer: req.body?.captcha_answer,
     });
-    if (!captchaCheck.ok) {
-      return next(new AppError(captchaCheck.reason, 400, 'INVALID_CAPTCHA'));
-    }
 
     const data = await authService.requestPasswordReset({
       email: req.body?.email,
