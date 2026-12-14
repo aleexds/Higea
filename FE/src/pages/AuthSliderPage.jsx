@@ -22,7 +22,7 @@ import { useAuth, getHomeRouteForRoles } from '../context/AuthContext';
 import { authApi } from '../services/api';
 import { APK_DOWNLOAD_PATH, isPatientAppRuntime } from '../utils/appPlatform';
 
-const CEDULA_REGEX = /^(\d-\d{4}-\d{4}|\d{9}|\d{11,12}|3-\d{3}-\d{6})$/;
+const CEDULA_REGEX = /^(\d{1,2}-\d{4}-\d{4}|\d{9,10}|\d{11,12}|3-\d{3}-\d{6})$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export function evaluatePasswordRules(password) {
@@ -36,7 +36,10 @@ export function evaluatePasswordRules(password) {
 }
 
 function isValidCedulaInput(raw) {
-  const compact = raw.trim().replace(/\s+/g, '');
+  const compact = String(raw || '')
+    .trim()
+    .replace(/[‐‑‒–—−]/g, '-')
+    .replace(/\s+/g, '');
   return CEDULA_REGEX.test(compact);
 }
 

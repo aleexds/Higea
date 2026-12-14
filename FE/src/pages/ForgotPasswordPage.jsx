@@ -13,7 +13,7 @@ import AuthLayout from '../components/AuthLayout';
 import { authApi } from '../services/api';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const CEDULA_REGEX = /^(\d-\d{4}-\d{4}|\d{9}|\d{11,12}|3-\d{3}-\d{6})$/;
+const CEDULA_REGEX = /^(\d{1,2}-\d{4}-\d{4}|\d{9,10}|\d{11,12}|3-\d{3}-\d{6})$/;
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -51,7 +51,10 @@ export default function ForgotPasswordPage() {
     setErrorMsg('');
 
     const cleanEmail = email.trim().toLowerCase();
-    const cleanCedula = cedula.trim().replace(/\s+/g, '');
+    const cleanCedula = cedula
+      .trim()
+      .replace(/[‐‑‒–—−]/g, '-')
+      .replace(/\s+/g, '');
 
     if (!CEDULA_REGEX.test(cleanCedula)) {
       setErrorMsg('Ingresa tu cédula de Costa Rica registrada (ej. 1-1425-0892 o 114250892) para confirmar tu identidad.');
