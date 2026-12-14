@@ -101,6 +101,11 @@ function isEchoOfTeles(heardText, telesSpokenText) {
   return matched / heardWords.length >= 0.35;
 }
 
+function getNativeAndroidSpeech() {
+  if (typeof window === 'undefined') return null;
+  return window.HigeaNativeSpeech || null;
+}
+
 export default function PatientMobileAssistant({ user }) {
   const firstName = String(user?.full_name || '').trim().split(/\s+/)[0] || '';
 
@@ -161,6 +166,7 @@ export default function PatientMobileAssistant({ user }) {
   const analyserRef = useRef(null);
   const meterRafRef = useRef(0);
   const silenceTimerRef = useRef(null);
+  const nativeRestartTimerRef = useRef(null);
   const speechKeepAliveRef = useRef(null);
   const pendingTranscriptRef = useRef('');
   const activeAudioRef = useRef(null);
@@ -184,6 +190,36 @@ export default function PatientMobileAssistant({ user }) {
   const setVoiceStateSynced = useCallback((next) => {
     voiceStateRef.current = next;
     setVoiceState(next);
+  }, []);
+
+  const stopNativeListening = useCallback(() => {
+    if (nativeRestartTimerRef.current) {
+      clearTimeout(nativeRestartTimerRef.current);
+      nativeRestartTimerRef.current = null;
+    }
+    try {
+      getNativeAndroidSpeech()?.stopListening?.();
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const scheduleNativeListening = useCallback((delayMs = 280) => {
+    const nativeSpeech = getNativeAndroidSpeech();
+    if (!nativeSpeech) return;
+    if (nativeRestartTimerRef.current) {
+      clearTimeout(nativeRestartTimerRef.current);
+    }
+    nativeRestartTimerRef.current = setTimeout(() => {
+      nativeRestartTimerRef.current = null;
+      if (voiceActiveRef.current && voiceStateRef.current === 'listening') {
+        try {
+          nativeSpeech.startListening('es-CR');
+        } catch {
+          // ignore
+        }
+      }
+    }, delayMs);
   }, []);
 
   useEffect(() => {
@@ -288,6 +324,7 @@ export default function PatientMobileAssistant({ user }) {
   const speakThinkingFillerComplete = useCallback(
     async (fillerText) => {
       if (!voiceActiveRef.current || mutedRef.current) return;
+      stopNativeListening();
       cancelSpeechNow();
       const myToken = speechTokenRef.current;
       prevSpokenTextRef.current = lastSpokenTextRef.current;
@@ -328,7 +365,7 @@ export default function PatientMobileAssistant({ user }) {
         }
       });
     },
-    [cancelSpeechNow, getActiveVoice, playCloudTtsAudio]
+    [cancelSpeechNow, getActiveVoice, playCloudTtsAudio, stopNativeListening]
   );
 
   /**
@@ -340,9 +377,11 @@ export default function PatientMobileAssistant({ user }) {
       if (!voiceActiveRef.current) return;
       if (mutedRef.current) {
         setVoiceStateSynced('listening');
+        scheduleNativeListening(240);
         return;
       }
 
+      stopNativeListening();
       cancelSpeechNow();
       const myToken = speechTokenRef.current;
       prevSpokenTextRef.current = lastSpokenTextRef.current;
@@ -357,6 +396,7 @@ export default function PatientMobileAssistant({ user }) {
         await playCloudTtsAudio(text, myToken);
         if (voiceActiveRef.current && speechTokenRef.current === myToken) {
           setVoiceStateSynced('listening');
+          scheduleNativeListening(260);
         }
         return;
       } catch (err) {
@@ -365,12 +405,16 @@ export default function PatientMobileAssistant({ user }) {
 
       // Último respaldo local del navegador si el backend TTS no estuviera disponible
       if (typeof window === 'undefined' || !window.speechSynthesis) {
-        if (voiceActiveRef.current && speechTokenRef.current === myToken) setVoiceStateSynced('listening');
+        if (voiceActiveRef.current && speechTokenRef.current === myToken) {
+          setVoiceStateSynced('listening');
+          scheduleNativeListening(260);
+        }
         return;
       }
       const chunks = splitIntoSpeechChunks(text);
       if (!chunks.length) {
         setVoiceStateSynced('listening');
+        scheduleNativeListening(260);
         return;
       }
       const voice = getActiveVoice();
@@ -390,6 +434,7 @@ export default function PatientMobileAssistant({ user }) {
         if (idx >= chunks.length) {
           stopKeepAlive();
           setVoiceStateSynced('listening');
+          scheduleNativeListening(260);
           return;
         }
         const utter = new SpeechSynthesisUtterance(chunks[idx]);
@@ -414,7 +459,7 @@ export default function PatientMobileAssistant({ user }) {
 
       speakNext();
     },
-    [cancelSpeechNow, getActiveVoice, playCloudTtsAudio, setVoiceStateSynced, stopKeepAlive]
+    [cancelSpeechNow, getActiveVoice, playCloudTtsAudio, scheduleNativeListening, setVoiceStateSynced, stopKeepAlive, stopNativeListening]
   );
 
   const interruptAssistant = useCallback(() => {
@@ -422,8 +467,9 @@ export default function PatientMobileAssistant({ user }) {
     if (voiceStateRef.current === 'speaking') {
       cancelSpeechNow();
       setVoiceStateSynced('listening');
+      scheduleNativeListening(160);
     }
-  }, [cancelSpeechNow, setVoiceStateSynced]);
+  }, [cancelSpeechNow, scheduleNativeListening, setVoiceStateSynced]);
 
   const handleVoiceTurn = useCallback(
     async (utterance) => {
@@ -610,6 +656,10 @@ export default function PatientMobileAssistant({ user }) {
     setAudioLevel(0);
     if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
     if (meterRafRef.current) cancelAnimationFrame(meterRafRef.current);
+    stopNativeListening();
+    if (typeof window !== 'undefined') {
+      window.__higeaNativeSpeechEvent = null;
+    }
     cancelSpeechNow();
     try {
       recognitionRef.current?.stop?.();
@@ -626,7 +676,7 @@ export default function PatientMobileAssistant({ user }) {
       audioCtxRef.current = null;
     }
     analyserRef.current = null;
-  }, [cancelSpeechNow, setVoiceStateSynced]);
+  }, [cancelSpeechNow, setVoiceStateSynced, stopNativeListening]);
 
   const stopVoiceSessionRef = useRef(stopVoiceSession);
   stopVoiceSessionRef.current = stopVoiceSession;
@@ -635,6 +685,76 @@ export default function PatientMobileAssistant({ user }) {
 
   const startVoiceSession = useCallback(async () => {
     setVoiceError(null);
+
+    // En la App Android (Capacitor), usar el motor nativo Android SpeechRecognizer
+    const nativeSpeech = getNativeAndroidSpeech();
+    if (nativeSpeech) {
+      if (!nativeSpeech.hasAudioPermission()) {
+        nativeSpeech.requestAudioPermission();
+        setVoiceError('Acepta el permiso de micrófono en Android y toca nuevamente la esfera para hablar con Teles.');
+        return;
+      }
+
+      pendingTranscriptRef.current = '';
+      window.__higeaNativeSpeechEvent = (ev) => {
+        if (!ev || !voiceActiveRef.current) return;
+        if (ev.type === 'rms') {
+          if (voiceStateRef.current === 'listening') {
+            setAudioLevel(Math.max(0, Math.min(1, Number(ev.level) || 0)));
+          }
+          return;
+        }
+        if (ev.type === 'partial') {
+          if (voiceStateRef.current === 'listening' && ev.text) {
+            pendingTranscriptRef.current = String(ev.text).trim();
+          }
+          return;
+        }
+        if (ev.type === 'final') {
+          const finalText = String(ev.text || pendingTranscriptRef.current || '').trim();
+          pendingTranscriptRef.current = '';
+          setAudioLevel(0);
+          if (finalText.length >= 2 && voiceStateRef.current === 'listening') {
+            stopNativeListening();
+            handleVoiceTurnRef.current?.(finalText);
+          } else if (voiceActiveRef.current && voiceStateRef.current === 'listening') {
+            scheduleNativeListening(320);
+          }
+          return;
+        }
+        if (ev.type === 'error') {
+          const code = Number(ev.code);
+          if (code === 9) {
+            setVoiceError('Permiso de micrófono denegado. Actívalo en los ajustes de Android para hablar con Teles.');
+            stopVoiceSessionRef.current?.();
+            return;
+          }
+          const pending = pendingTranscriptRef.current.trim();
+          pendingTranscriptRef.current = '';
+          setAudioLevel(0);
+          if (pending.length >= 2 && voiceStateRef.current === 'listening') {
+            stopNativeListening();
+            handleVoiceTurnRef.current?.(pending);
+            return;
+          }
+          if (voiceActiveRef.current && voiceStateRef.current === 'listening') {
+            scheduleNativeListening(code === 8 ? 650 : 380);
+          }
+        }
+      };
+
+      voiceActiveRef.current = true;
+      setVoiceActive(true);
+      setVoiceStateSynced('listening');
+      try {
+        nativeSpeech.startListening('es-CR');
+      } catch {
+        setVoiceError('No se pudo iniciar el reconocimiento de voz de Android. Puedes usar el modo Chat.');
+        stopVoiceSession();
+      }
+      return;
+    }
+
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
       setVoiceError('Tu navegador no soporta reconocimiento de voz en tiempo real. Puedes usar el modo Chat.');
@@ -732,7 +852,7 @@ export default function PatientMobileAssistant({ user }) {
       setVoiceError('No se pudo acceder al micrófono. Verifica los permisos del navegador.');
       stopVoiceSession();
     }
-  }, [interruptAssistant, setVoiceStateSynced, startContinuousRecognition, stopVoiceSession]);
+  }, [interruptAssistant, scheduleNativeListening, setVoiceStateSynced, startContinuousRecognition, stopNativeListening, stopVoiceSession]);
 
   const handleSendChat = async (customText) => {
     const text = String(customText ?? chatInput).trim();

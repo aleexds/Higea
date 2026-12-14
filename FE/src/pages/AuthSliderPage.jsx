@@ -22,7 +22,7 @@ import HigeaAuthScene3D from '../components/HigeaAuthScene3D';
 import LegalDocumentModal from '../components/LegalDocumentModal';
 import { useAuth, getHomeRouteForRoles } from '../context/AuthContext';
 import { authApi } from '../services/api';
-import { APK_DOWNLOAD_PATH } from '../utils/appPlatform';
+import { APK_DOWNLOAD_PATH, isPatientAppRuntime } from '../utils/appPlatform';
 
 const CEDULA_REGEX = /^(\d-\d{4}-\d{4}|\d{9}|\d{11,12}|3-\d{3}-\d{6})$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -33,6 +33,7 @@ const DEMO_ACCOUNTS = [
   { label: 'Fisioterapia', name: 'Licda. Camila Vargas', identifier: 'camila.vargas@higea.cr', role: 'doctor_physio', tag: '3D Rehab' },
   { label: 'Nutrición Clínica', name: 'Lic. Andrés Alfaro', identifier: 'andres.alfaro@higea.cr', role: 'doctor_nutrition', tag: '3D Metabólico' },
   { label: 'Medicina General', name: 'Dra. Valeria Méndez', identifier: 'valeria.mendez@higea.cr', role: 'doctor_general', tag: 'Gemelo 3D · CIE-10' },
+  { label: 'Paciente', name: 'Carlos Morales', identifier: 'carlos.morales@higea.cr', role: 'patient', tag: 'App Móvil' },
   { label: 'Administrador', name: 'Alex Fabián Cubero', identifier: 'admin@higea.cr', role: 'admin', tag: 'Gestión Clínica' },
   { label: 'Auditor Ley 8968', name: 'Lic. Mariana Solís', identifier: 'auditor@higea.cr', role: 'auditor', tag: 'Cumplimiento' },
 ];
@@ -144,6 +145,9 @@ export default function AuthSliderPage() {
   }, [isRegister, loginIdentifier, loginPassword, regForm, passedRulesCount, passwordRules.length]);
 
   if (isAuthenticated) {
+    if (!isPatientAppRuntime() && homeRoute === '/patient') {
+      return <Navigate to="/open-app" replace state={{ mode: 'login' }} />;
+    }
     return <Navigate to={homeRoute} replace />;
   }
 
@@ -183,12 +187,12 @@ export default function AuthSliderPage() {
         return;
       }
       const roles = Array.isArray(result?.roles) ? result.roles : [];
-      if (roles.includes('patient') && !roles.includes('doctor') && !roles.includes('admin')) {
+      if (!isPatientAppRuntime() && roles.includes('patient') && !roles.includes('doctor') && !roles.includes('admin')) {
         await logout();
-        setLoginError(
-          'El inicio de sesión para pacientes está bloqueado en la web. Ingresa únicamente desde la App Móvil de Higea.'
-        );
-        loadCaptcha();
+        navigate('/open-app', {
+          replace: true,
+          state: { mode: 'login', fullName: result?.full_name || '' },
+        });
         return;
       }
       navigate(getHomeRouteForRoles(result.roles), { replace: true });
@@ -214,13 +218,13 @@ export default function AuthSliderPage() {
         code: totpCode.trim(),
       });
       const roles = Array.isArray(loggedUser?.roles) ? loggedUser.roles : [];
-      if (roles.includes('patient') && !roles.includes('doctor') && !roles.includes('admin')) {
+      if (!isPatientAppRuntime() && roles.includes('patient') && !roles.includes('doctor') && !roles.includes('admin')) {
         await logout();
         setPending2fa(null);
-        setLoginError(
-          'El inicio de sesión para pacientes está bloqueado en la web. Ingresa únicamente desde la App Móvil de Higea.'
-        );
-        loadCaptcha();
+        navigate('/open-app', {
+          replace: true,
+          state: { mode: 'login', fullName: loggedUser?.full_name || '' },
+        });
         return;
       }
       navigate(getHomeRouteForRoles(loggedUser.roles), { replace: true });
@@ -309,6 +313,22 @@ export default function AuthSliderPage() {
       if (regForm.phone.trim()) payload.phone = regForm.phone.trim();
 
       const createdUser = await register(payload);
+      const createdRoles = Array.isArray(createdUser?.roles) ? createdUser.roles : [];
+      const isPatientOnly =
+        createdRoles.length === 0 ||
+        (createdRoles.includes('patient') && !createdRoles.includes('doctor') && !createdRoles.includes('admin'));
+
+      if (!isPatientAppRuntime() && isPatientOnly) {
+        await logout();
+        navigate('/open-app', {
+          replace: true,
+          state: {
+            mode: 'registered',
+            fullName: createdUser?.full_name || regForm.full_name.trim(),
+          },
+        });
+        return;
+      }
       navigate(getHomeRouteForRoles(createdUser.roles), { replace: true });
     } catch (err) {
       if (Array.isArray(err?.errors) && err.errors.length > 0) {

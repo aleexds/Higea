@@ -6,6 +6,7 @@ import ForgotPasswordPage from '../pages/ForgotPasswordPage';
 import DoctorDashboardPage from '../pages/DoctorDashboardPage';
 import PatientMobileAppPage from '../pages/PatientMobileAppPage';
 import PatientAppLoginPage from '../pages/PatientAppLoginPage';
+import PatientAppRedirectPage from '../pages/PatientAppRedirectPage';
 import PublicEmergencyCardPage from '../pages/PublicEmergencyCardPage';
 import AdminClinicPage from '../pages/AdminClinicPage';
 import AccessDeniedPage from '../pages/AccessDeniedPage';
@@ -34,9 +35,23 @@ export default function AppRoutes() {
         <Route
           path="/patient-login"
           element={
-            <PublicOnlyRoute>
-              <PatientAppLoginPage />
-            </PublicOnlyRoute>
+            inPatientApp ? (
+              <PublicOnlyRoute>
+                <PatientAppLoginPage />
+              </PublicOnlyRoute>
+            ) : (
+              <PatientAppRedirectPage defaultMode="blocked" />
+            )
+          }
+        />
+        <Route
+          path="/open-app"
+          element={
+            inPatientApp ? (
+              <Navigate to="/patient" replace />
+            ) : (
+              <PatientAppRedirectPage defaultMode="blocked" />
+            )
           }
         />
         <Route
@@ -63,9 +78,13 @@ export default function AppRoutes() {
         <Route
           path="/patient/*"
           element={
-            <ProtectedRoute allowedRoles={['patient']} redirectTo="/patient-login">
-              <PatientMobileAppPage />
-            </ProtectedRoute>
+            inPatientApp ? (
+              <ProtectedRoute allowedRoles={['patient']} redirectTo="/patient-login">
+                <PatientMobileAppPage />
+              </ProtectedRoute>
+            ) : (
+              <PatientAppRedirectPage defaultMode="blocked" />
+            )
           }
         />
         <Route

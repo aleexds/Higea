@@ -18,7 +18,8 @@ import PatientMobileCarePlan from '../components/patient/PatientMobileCarePlan';
 import PatientMobileRecords from '../components/patient/PatientMobileRecords';
 import PatientMobileAssistant from '../components/patient/PatientMobileAssistant';
 import PatientMobileProfile from '../components/patient/PatientMobileProfile';
-import { isCapacitorNative } from '../utils/appPlatform';
+import { isCapacitorNative, isPatientAppRuntime } from '../utils/appPlatform';
+import PatientAppRedirectPage from './PatientAppRedirectPage';
 import '../styles/patient-mobile.css';
 
 const MOBILE_MAX_WIDTH = 540;
@@ -50,6 +51,7 @@ export default function PatientMobileAppPage() {
   const [loading, setLoading] = useState(true);
 
   const touchStartRef = useRef({ x: 0, y: 0, ignored: false });
+  const inAppRuntime = isPatientAppRuntime();
 
   // Vigilancia en tiempo real del tamaño de pantalla: estricto solo celular
   useEffect(() => {
@@ -138,6 +140,11 @@ export default function PatientMobileAppPage() {
       switchTab(TABS[curIdx - 1].id);
     }
   };
+
+  // Bloqueo estricto en navegador web: solo accesible desde la App instalada
+  if (!inAppRuntime) {
+    return <PatientAppRedirectPage defaultMode="blocked" />;
+  }
 
   // Bloqueo estricto fuera de vista celular
   if (!isMobileViewport) {
