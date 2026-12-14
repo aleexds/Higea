@@ -6,6 +6,7 @@ const jwt = require('jsonwebtoken');
 const { Op } = require('sequelize');
 const db = require('../models');
 const { AppError } = require('../middlewares/error.middleware');
+const emailService = require('./email.service');
 const { normalizeCedulaCR } = require('../middlewares/validate.middleware');
 
 const SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS) || 10;
@@ -218,14 +219,35 @@ async function login({ identifier, email, password }) {
   };
 }
 
-async function requestPasswordReset(identifierOrEmail) {
-  const user = await findUserByIdentifier(identifierOrEmail, { onlyActive: true });
-  if (!user) {
-    // Respuesta genérica para evitar enumeración de cuentas
-    return { message: 'Si la cuenta existe, se ha generado un código de recuperación.' };
+async function requestPasswordReset({ email, cedula }) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const normalizedCedula = normalizeCedula(cedula);
+
+  if (!normalizedEmail || !normalizedCedula) {
+    throw new AppError(
+      'Debes ingresar el correo electrónico registrado y tu cédula para confirmar tu identidad.',
+      400,
+      'MISSING_RECOVERY_FIELDS'
+    );
   }
 
-  const rawToken = crypto.randomBytes(24).toString('hex');
+  const user = await db.User.findOne({
+    where: {
+      email: normalizedEmail,
+      cedula: { [Op.in]: buildCedulaCandidates(normalizedCedula) },
+      status: 'active',
+    },
+  });
+
+  if (!user) {
+    throw new AppError(
+      'No encontramos una cuenta activa que coincida con ese correo y esa cédula registrados.',
+      404,
+      'ACCOUNT_NOT_MATCHED'
+    );
+  }
+
+  const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
 
@@ -234,23 +256,43 @@ async function requestPasswordReset(identifierOrEmail) {
     reset_token_expires_at: expiresAt,
   });
 
+  const resetUrl = `${emailService.getFrontendBaseUrl()}/reset-password?token=${encodeURIComponent(
+    rawToken
+  )}&email=${encodeURIComponent(user.email)}`;
+
+  const delivery = await emailService.sendPasswordResetEmail({
+    to: user.email,
+    fullName: user.full_name,
+    resetUrl,
+  });
+
   return {
-    message: 'Si la cuenta existe, se ha generado un código de recuperación.',
-    ...(process.env.NODE_ENV !== 'production' ? { dev_reset_token: rawToken, expires_at: expiresAt } : {}),
+    message: delivery.sent
+      ? `Enviamos el enlace de recuperación a ${user.email}. Revisa tu bandeja de entrada o spam (válido por 30 minutos).`
+      : `Solicitud verificada para ${user.email}. Configura RESEND_API_KEY en el servidor para envío automático por correo.`,
+    email_sent: delivery.sent,
+    ...(process.env.NODE_ENV !== 'production' ? { dev_reset_url: resetUrl, expires_at: expiresAt } : {}),
   };
 }
 
-async function resetPassword({ identifier, email, token, new_password }) {
-  const user = await findUserByIdentifier(identifier || email, { onlyActive: true });
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+async function resetPassword({ email, token, new_password }) {
+  const tokenHash = crypto.createHash('sha256').update(String(token || '').trim()).digest('hex');
+  const where = {
+    reset_token_hash: tokenHash,
+    status: 'active',
+  };
+  if (email && String(email).trim()) {
+    where.email = String(email).trim().toLowerCase();
+  }
+
+  const user = await db.User.findOne({ where });
 
   if (
     !user ||
-    user.reset_token_hash !== tokenHash ||
     !user.reset_token_expires_at ||
     new Date(user.reset_token_expires_at) < new Date()
   ) {
-    throw new AppError('Token de recuperación inválido o expirado.', 400, 'INVALID_RESET_TOKEN');
+    throw new AppError('El enlace de recuperación es inválido o ya expiró. Solicita uno nuevo.', 400, 'INVALID_RESET_TOKEN');
   }
 
   const passwordHash = await bcrypt.hash(new_password, SALT_ROUNDS);

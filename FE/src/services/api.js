@@ -137,17 +137,17 @@ export const authApi = {
 
   logout: () => apiRequest('/auth/logout', { method: 'POST', skipAuthRedirect: true }),
 
-  forgotPassword: (identifier) =>
+  forgotPassword: ({ email, cedula, captcha_token, captcha_answer }) =>
     apiRequest('/auth/forgot-password', {
       method: 'POST',
-      body: { identifier },
+      body: { email, cedula, captcha_token, captcha_answer },
       skipAuthRedirect: true,
     }),
 
-  resetPassword: ({ identifier, token, new_password }) =>
+  resetPassword: ({ email, token, new_password }) =>
     apiRequest('/auth/reset-password', {
       method: 'POST',
-      body: { identifier, token, new_password },
+      body: { email, token, new_password },
       skipAuthRedirect: true,
     }),
 

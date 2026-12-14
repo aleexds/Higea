@@ -112,6 +112,14 @@ export default function DoctorAppointmentsPanel({ appointments = [], patients = 
   }, [calMonth]);
 
   // Citas filtradas por fecha seleccionada + estado
+  const pendingRequests = useMemo(
+    () =>
+      appointments
+        .filter((a) => a.status === 'scheduled')
+        .sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime()),
+    [appointments]
+  );
+
   const filteredAppointments = useMemo(() => {
     return appointments.filter((appt) => {
       if (selectedDate && toLocalDateKey(appt.scheduled_at) !== selectedDate) return false;
@@ -223,6 +231,126 @@ export default function DoctorAppointmentsPanel({ appointments = [], patients = 
           {feedback.text}
         </div>
       )}
+
+      {/* Bandeja de solicitudes de citas enviadas por pacientes / Teles pendientes de confirmación médica */}
+      <div
+        className="higea-card"
+        style={{
+          padding: '1.05rem 1.2rem',
+          border:
+            pendingRequests.length > 0
+              ? '1px solid rgba(217, 119, 6, 0.34)'
+              : '1px solid rgba(15, 23, 42, 0.08)',
+          backgroundColor: pendingRequests.length > 0 ? 'rgba(254, 243, 199, 0.28)' : '#FFFFFF',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.75rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+            <strong style={{ fontSize: '0.94rem', color: '#0F172A' }}>
+              Solicitudes de citas pendientes de confirmación
+            </strong>
+            <span
+              style={{
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                padding: '0.18rem 0.58rem',
+                borderRadius: '999px',
+                backgroundColor: pendingRequests.length > 0 ? '#D97706' : 'rgba(15, 23, 42, 0.08)',
+                color: pendingRequests.length > 0 ? '#FFFFFF' : '#475569',
+              }}
+            >
+              {pendingRequests.length}
+            </span>
+          </div>
+          <span style={{ fontSize: '0.77rem', color: '#64748B' }}>
+            Las solicitudes enviadas desde la App de pacientes o Teles requieren tu confirmación.
+          </span>
+        </div>
+
+        {pendingRequests.length === 0 ? (
+          <div style={{ fontSize: '0.82rem', color: '#64748B' }}>
+            No tienes solicitudes de citas pendientes por confirmar en este momento.
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: '0.7rem' }}>
+            {pendingRequests.map((req) => {
+              const dt = new Date(req.scheduled_at);
+              const dateLabel = Number.isNaN(dt.getTime())
+                ? String(req.scheduled_at || '')
+                : dt.toLocaleString('es-CR', {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+              const patientName = req.patient?.user?.full_name || `Paciente #${req.patient_id}`;
+              return (
+                <div
+                  key={`req-${req.id}`}
+                  style={{
+                    padding: '0.85rem 0.95rem',
+                    borderRadius: '14px',
+                    backgroundColor: '#FFFFFF',
+                    border: '1px solid rgba(15, 23, 42, 0.09)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                    <div>
+                      <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#0F172A' }}>{patientName}</div>
+                      <div style={{ fontSize: '0.76rem', color: '#0F766E', fontWeight: 600 }}>{dateLabel}</div>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        padding: '0.18rem 0.5rem',
+                        borderRadius: '999px',
+                        backgroundColor: 'rgba(13, 148, 136, 0.1)',
+                        color: '#0F766E',
+                      }}
+                    >
+                      {req.modality === 'telehealth' ? 'Teleconsulta' : 'Presencial'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.79rem', color: '#475569', lineHeight: 1.4 }}>
+                    {req.reason || 'Solicitud de consulta'}
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.15rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleStatus(req.id, 'confirmed')}
+                      className="btn-primary"
+                      style={{ flex: 1, justifyContent: 'center', padding: '0.48rem 0.7rem', fontSize: '0.78rem' }}
+                    >
+                      Confirmar cita
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStatus(req.id, 'cancelled')}
+                      className="btn-ghost-light"
+                      style={{
+                        padding: '0.48rem 0.75rem',
+                        fontSize: '0.78rem',
+                        color: '#B91C1C',
+                        border: '1px solid rgba(185, 28, 28, 0.22)',
+                      }}
+                    >
+                      Rechazar
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {showNew && (
         <form onSubmit={handleCreate} className="higea-card higea-card-swap" style={{ padding: '1.35rem', display: 'grid', gap: '0.85rem' }}>

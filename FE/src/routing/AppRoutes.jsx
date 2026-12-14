@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import LandingPage from '../pages/LandingPage';
 import AuthSliderPage from '../pages/AuthSliderPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage';
+import ResetPasswordPage from '../pages/ResetPasswordPage';
 import DoctorDashboardPage from '../pages/DoctorDashboardPage';
 import PatientMobileAppPage from '../pages/PatientMobileAppPage';
 import PatientAppLoginPage from '../pages/PatientAppLoginPage';
@@ -64,6 +65,7 @@ export default function AppRoutes() {
           }
         />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/emergency/:token" element={<PublicEmergencyCardPage />} />
         <Route path="/403" element={<AccessDeniedPage />} />
 
