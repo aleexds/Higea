@@ -1,15 +1,30 @@
+import { isPatientAppRuntime } from '../utils/appPlatform';
+
 const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
 const TOKEN_STORAGE_KEY = 'higea_auth_token';
+let inMemoryWebToken = null;
 
 export function getStoredToken() {
+  if (!isPatientAppRuntime()) {
+    return inMemoryWebToken;
+  }
   try {
     return window.localStorage.getItem(TOKEN_STORAGE_KEY);
   } catch {
-    return null;
+    return inMemoryWebToken;
   }
 }
 
 export function setStoredToken(token) {
+  inMemoryWebToken = token || null;
+  if (!isPatientAppRuntime()) {
+    try {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    return;
+  }
   try {
     if (token) {
       window.localStorage.setItem(TOKEN_STORAGE_KEY, token);

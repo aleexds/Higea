@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { authApi, getStoredToken, setStoredToken, setUnauthorizedHandler } from '../services/api';
+import { isPatientAppRuntime } from '../utils/appPlatform';
 
 const AuthContext = createContext(null);
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutos de inactividad máxima
@@ -41,9 +42,10 @@ export function getRoleLabel(role) {
 }
 
 export function AuthProvider({ children }) {
+  const inAppRuntime = isPatientAppRuntime();
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(() => getStoredToken());
-  const [loading, setLoading] = useState(Boolean(getStoredToken()));
+  const [token, setToken] = useState(() => (inAppRuntime ? getStoredToken() : null));
+  const [loading, setLoading] = useState(Boolean(inAppRuntime && getStoredToken()));
   const [idleWarningSec, setIdleWarningSec] = useState(null);
   const lastActivityRef = useRef(Date.now());
 
@@ -84,6 +86,19 @@ export function AuthProvider({ children }) {
       setLoading(false);
     }
   }, [clearSession]);
+
+  // En navegador web, no recordar sesión entre recargas/ingresos: limpiar cookie y storage al cargar
+  useEffect(() => {
+    if (inAppRuntime) return;
+    setStoredToken(null);
+    try {
+      window.localStorage.removeItem('higea_auth_token');
+      window.localStorage.removeItem(LAST_ACTIVITY_KEY);
+    } catch {
+      // ignore
+    }
+    authApi.logout().catch(() => {});
+  }, [inAppRuntime]);
 
   useEffect(() => {
     if (token) {

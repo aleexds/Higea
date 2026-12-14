@@ -9,8 +9,6 @@ import {
   CheckCircle2,
   Check,
   ShieldCheck,
-  ChevronDown,
-  UserCheck,
   Plus,
   RefreshCw,
   ScanLine,
@@ -26,17 +24,6 @@ import { APK_DOWNLOAD_PATH, isPatientAppRuntime } from '../utils/appPlatform';
 
 const CEDULA_REGEX = /^(\d-\d{4}-\d{4}|\d{9}|\d{11,12}|3-\d{3}-\d{6})$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-const DEMO_ACCOUNTS = [
-  { label: 'Ortodoncia', name: 'Dra. Elena Ramos', identifier: 'elena.ramos@higea.cr', role: 'doctor_dental', tag: 'Escáner FDI' },
-  { label: 'Imágenes Médicas', name: 'Dr. Roberto Méndez', identifier: 'roberto.mendez@higea.cr', role: 'doctor_imaging', tag: 'PACS · RX · US' },
-  { label: 'Fisioterapia', name: 'Licda. Camila Vargas', identifier: 'camila.vargas@higea.cr', role: 'doctor_physio', tag: '3D Rehab' },
-  { label: 'Nutrición Clínica', name: 'Lic. Andrés Alfaro', identifier: 'andres.alfaro@higea.cr', role: 'doctor_nutrition', tag: '3D Metabólico' },
-  { label: 'Medicina General', name: 'Dra. Valeria Méndez', identifier: 'valeria.mendez@higea.cr', role: 'doctor_general', tag: 'Gemelo 3D · CIE-10' },
-  { label: 'Paciente', name: 'Carlos Morales', identifier: 'carlos.morales@higea.cr', role: 'patient', tag: 'App Móvil' },
-  { label: 'Administrador', name: 'Alex Fabián Cubero', identifier: 'admin@higea.cr', role: 'admin', tag: 'Gestión Clínica' },
-  { label: 'Auditor Ley 8968', name: 'Lic. Mariana Solís', identifier: 'auditor@higea.cr', role: 'auditor', tag: 'Cumplimiento' },
-];
 
 export function evaluatePasswordRules(password) {
   return [
@@ -77,7 +64,6 @@ export default function AuthSliderPage() {
   const [showLoginPass, setShowLoginPass] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
-  const [showDemoMobile, setShowDemoMobile] = useState(false);
 
   // Estado de Registro
   const [regForm, setRegForm] = useState({
@@ -233,13 +219,6 @@ export default function AuthSliderPage() {
     } finally {
       setTotpLoading(false);
     }
-  };
-
-  const fillDemo = (demoIdentifier) => {
-    setLoginIdentifier(demoIdentifier);
-    setLoginPassword('Higea2026!');
-    setLoginError('');
-    trigger3DPulse();
   };
 
   const updateRegField = (name, value) => {
@@ -718,73 +697,6 @@ export default function AuthSliderPage() {
                       </button>
                     </form>
                     )}
-
-                    {/* Accesos de demostración en móvil/tablet (en escritorio flotan en el HUD derecho) */}
-                    <div className="higea-auth-demo-mobile" style={{ marginTop: '1.15rem' }}>
-                      <button
-                        type="button"
-                        onClick={() => setShowDemoMobile((prev) => !prev)}
-                        style={{
-                          width: '100%',
-                          padding: '0.58rem 0.85rem',
-                          borderRadius: '12px',
-                          border: '1px dashed rgba(13, 148, 136, 0.34)',
-                          backgroundColor: 'rgba(13, 148, 136, 0.05)',
-                          color: '#0D9488',
-                          fontSize: '0.8rem',
-                          fontWeight: 600,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                        }}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                          <UserCheck size={15} />
-                          Accesos rápidos de demostración
-                        </span>
-                        <ChevronDown
-                          size={15}
-                          style={{
-                            transform: showDemoMobile ? 'rotate(180deg)' : 'rotate(0deg)',
-                            transition: 'transform 200ms ease',
-                          }}
-                        />
-                      </button>
-
-                      {showDemoMobile && (
-                        <div
-                          className="higea-card-swap"
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                            gap: '0.48rem',
-                            marginTop: '0.6rem',
-                          }}
-                        >
-                          {DEMO_ACCOUNTS.map((acc) => (
-                            <button
-                              key={acc.identifier}
-                              type="button"
-                              onClick={() => fillDemo(acc.identifier)}
-                              style={{
-                                textAlign: 'left',
-                                padding: '0.56rem 0.72rem',
-                                borderRadius: '11px',
-                                border:
-                                  loginIdentifier === acc.identifier
-                                    ? '1px solid #0D9488'
-                                    : '1px solid rgba(15, 23, 42, 0.09)',
-                                backgroundColor:
-                                  loginIdentifier === acc.identifier ? 'rgba(13, 148, 136, 0.1)' : '#F8FAFC',
-                              }}
-                            >
-                              <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#0F172A' }}>{acc.label}</div>
-                              <div style={{ fontSize: '0.69rem', color: '#64748B', marginTop: '0.08rem' }}>{acc.name}</div>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
 
                     <div
                       style={{
@@ -1277,82 +1189,9 @@ export default function AuthSliderPage() {
             </div>
           </section>
 
-          {/* ALA DERECHA FLOTANTE (CRISTAL CLARO): Accesos Demo (Login) o Checklist en Vivo (Registro) */}
-          <aside className="higea-auth-hud-right">
-            {!isRegister ? (
-              <div className="higea-auth-hud-card">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.55rem' }}>
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      fontSize: '0.68rem',
-                      fontWeight: 700,
-                      letterSpacing: '0.12em',
-                      textTransform: 'uppercase',
-                      color: '#0D9488',
-                    }}
-                  >
-                    <UserCheck size={13} />
-                    Accesos Demo · 6 Perfiles
-                  </span>
-                </div>
-                <p style={{ margin: '0 0 0.72rem', fontSize: '0.73rem', color: '#475569', lineHeight: 1.45 }}>
-                  Selecciona un rol para precargar credenciales al instante:
-                </p>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.44rem' }}>
-                  {DEMO_ACCOUNTS.map((acc) => {
-                    const active = loginIdentifier === acc.identifier;
-                    return (
-                      <button
-                        key={acc.identifier}
-                        type="button"
-                        onClick={() => fillDemo(acc.identifier)}
-                        style={{
-                          width: '100%',
-                          textAlign: 'left',
-                          padding: '0.58rem 0.74rem',
-                          borderRadius: '13px',
-                          border: active
-                            ? '1px solid #0D9488'
-                            : '1px solid rgba(15, 23, 42, 0.08)',
-                          background: active
-                            ? 'linear-gradient(135deg, rgba(13, 148, 136, 0.14) 0%, rgba(20, 184, 166, 0.08) 100%)'
-                            : 'rgba(255, 255, 255, 0.65)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '0.5rem',
-                          transition: 'border-color 180ms ease, background 180ms ease, transform 180ms ease',
-                        }}
-                      >
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: '0.77rem', fontWeight: 600, color: '#0F172A' }}>{acc.label}</div>
-                          <div style={{ fontSize: '0.69rem', color: '#64748B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {acc.name}
-                          </div>
-                        </div>
-                        <span
-                          style={{
-                            fontSize: '0.64rem',
-                            fontWeight: 700,
-                            padding: '0.18rem 0.48rem',
-                            borderRadius: '999px',
-                            background: active ? '#0D9488' : 'rgba(13, 148, 136, 0.1)',
-                            color: active ? '#FFFFFF' : '#0F766E',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {acc.tag}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
+          {/* ALA DERECHA FLOTANTE (CRISTAL CLARO): Checklist en Vivo solo durante el Registro */}
+          {isRegister && (
+            <aside className="higea-auth-hud-right">
               <div className="higea-auth-hud-card">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#0D9488', marginBottom: '0.55rem' }}>
                   <ScanLine size={14} />
@@ -1406,8 +1245,8 @@ export default function AuthSliderPage() {
                   ))}
                 </div>
               </div>
-            )}
-          </aside>
+            </aside>
+          )}
         </main>
 
         {/* ================================================================
