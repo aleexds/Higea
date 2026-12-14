@@ -53,12 +53,12 @@ export default function ForgotPasswordPage() {
     const cleanEmail = email.trim().toLowerCase();
     const cleanCedula = cedula.trim().replace(/\s+/g, '');
 
-    if (!EMAIL_REGEX.test(cleanEmail)) {
-      setErrorMsg('Ingresa un correo electrónico válido registrado en tu cuenta.');
+    if (!CEDULA_REGEX.test(cleanCedula)) {
+      setErrorMsg('Ingresa tu cédula de Costa Rica registrada (ej. 1-1425-0892 o 114250892) para confirmar tu identidad.');
       return;
     }
-    if (!CEDULA_REGEX.test(cleanCedula)) {
-      setErrorMsg('Ingresa tu cédula de Costa Rica registrada (ej. 1-1425-0892 o 114250892) para verificar tu identidad.');
+    if (cleanEmail && !EMAIL_REGEX.test(cleanEmail)) {
+      setErrorMsg('Si ingresas un correo electrónico, verifica que tenga un formato válido.');
       return;
     }
     if (!captchaAnswer.trim()) {
@@ -68,16 +68,18 @@ export default function ForgotPasswordPage() {
 
     setSubmitting(true);
     try {
-      const res = await authApi.forgotPassword({
-        email: cleanEmail,
+      const payload = {
         cedula: cleanCedula,
         captcha_token: captcha.token,
         captcha_answer: captchaAnswer.trim(),
-      });
+      };
+      if (cleanEmail) payload.email = cleanEmail;
+
+      const res = await authApi.forgotPassword(payload);
       setSentInfo({
         message:
           res?.data?.message ||
-          `Enviamos un enlace de recuperación a ${cleanEmail}. Revisa tu correo y sigue el enlace para cambiar tu contraseña.`,
+          'Enviamos el enlace de recuperación a tu correo. Revisa tu bandeja de entrada o spam.',
         email: cleanEmail,
         devResetUrl: res?.data?.dev_reset_url || null,
       });
@@ -96,7 +98,7 @@ export default function ForgotPasswordPage() {
       subtitle={
         sentInfo
           ? 'Te enviamos un enlace privado y temporal para definir una nueva contraseña.'
-          : 'Confirma tu correo electrónico registrado, tu cédula y la suma de seguridad para enviarte el enlace de recuperación.'
+          : 'Confirma tu identidad con tu cédula registrada y elige a qué correo enviarte el enlace de recuperación.'
       }
       footer={
         <span>
@@ -189,28 +191,10 @@ export default function ForgotPasswordPage() {
         <form onSubmit={handleRequestReset} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
           <div>
             <label
-              htmlFor="fp-email"
-              style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.35rem' }}
-            >
-              <Mail size={14} color="#0D9488" /> Correo electrónico registrado
-            </label>
-            <input
-              id="fp-email"
-              type="email"
-              autoComplete="email"
-              placeholder="tu.correo@ejemplo.cr"
-              className="higea-input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-
-          <div>
-            <label
               htmlFor="fp-cedula"
               style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.35rem' }}
             >
-              <CreditCard size={14} color="#0D9488" /> Cédula registrada (confirmación de identidad)
+              <CreditCard size={14} color="#0D9488" /> Cédula registrada (obligatorio)
             </label>
             <input
               id="fp-cedula"
@@ -219,6 +203,24 @@ export default function ForgotPasswordPage() {
               className="higea-input"
               value={cedula}
               onChange={(e) => setCedula(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="fp-email"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.35rem' }}
+            >
+              <Mail size={14} color="#0D9488" /> Correo donde recibir el enlace (opcional si ya tienes uno)
+            </label>
+            <input
+              id="fp-email"
+              type="email"
+              autoComplete="email"
+              placeholder="Cualquier correo electrónico donde quieras recibirlo"
+              className="higea-input"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
             />
           </div>
 
