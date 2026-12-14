@@ -32,9 +32,12 @@ function signToken(user, roles) {
 }
 
 function buildCedulaCandidates(rawCedula) {
-  const canonical = normalizeCedulaCR(rawCedula);
+  const raw = String(rawCedula || '').trim();
+  const canonical = normalizeCedulaCR(raw);
   const digitsOnly = canonical.replace(/-/g, '');
-  return [...new Set([canonical, digitsOnly, rawCedula.trim()].filter(Boolean))];
+  const zeroPrefixedDash = /^\d-\d{4}-\d{4}$/.test(canonical) ? `0${canonical}` : '';
+  const zeroPrefixedDigits = /^\d{9}$/.test(digitsOnly) ? `0${digitsOnly}` : '';
+  return [...new Set([canonical, digitsOnly, zeroPrefixedDash, zeroPrefixedDigits, raw].filter(Boolean))];
 }
 
 async function findUserByIdentifier(identifierOrEmail, { includeRoles = false, onlyActive = false } = {}) {

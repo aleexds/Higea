@@ -1,8 +1,8 @@
 'use strict';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-// Cédula física CR (1-1234-5678 o 9 dígitos) o DIMEX (11-12 dígitos) o jurídica (3-101-123456)
-const CEDULA_CR_REGEX = /^(\d-\d{4}-\d{4}|\d{9}|\d{11,12}|3-\d{3}-\d{6})$/;
+// Cédula física CR (1-1234-5678, 01-1234-5678, 9 o 10 dígitos), DIMEX (11-12 dígitos) o jurídica (3-101-123456)
+const CEDULA_CR_REGEX = /^(\d{1,2}-\d{4}-\d{4}|\d{9,10}|\d{11,12}|3-\d{3}-\d{6})$/;
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/;
 // Al menos 8 caracteres, 1 mayúscula, 1 minúscula, 1 número y 1 símbolo
 const STRONG_PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,100}$/;
@@ -15,18 +15,32 @@ function isValidEmail(value) {
   return typeof value === 'string' && EMAIL_REGEX.test(value.trim());
 }
 
-function normalizeCedulaCR(value) {
+function sanitizeCedulaInput(value) {
   if (typeof value !== 'string') return '';
-  const compact = value.trim().replace(/\s+/g, '');
+  return value
+    .trim()
+    .replace(/[‐‑‒–—−]/g, '-')
+    .replace(/\s+/g, '');
+}
+
+function normalizeCedulaCR(value) {
+  const compact = sanitizeCedulaInput(value);
+  if (!compact) return '';
   if (/^\d{9}$/.test(compact)) {
     return `${compact[0]}-${compact.slice(1, 5)}-${compact.slice(5)}`;
+  }
+  if (/^0\d{9}$/.test(compact)) {
+    return `${compact[1]}-${compact.slice(2, 6)}-${compact.slice(6)}`;
+  }
+  if (/^0\d-\d{4}-\d{4}$/.test(compact)) {
+    return compact.slice(1);
   }
   return compact;
 }
 
 function isValidCedulaCR(value) {
-  if (typeof value !== 'string') return false;
-  const compact = value.trim().replace(/\s+/g, '');
+  const compact = sanitizeCedulaInput(value);
+  if (!compact) return false;
   return CEDULA_CR_REGEX.test(compact);
 }
 

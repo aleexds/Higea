@@ -23,7 +23,7 @@
   inset: 0;
   z-index: 99999;
   pointer-events: none;
-  clip-path: circle(0px at var(--bx, 90%) var(--by, 90%));
+  clip-path: circle(0px at var(--bx, 32px) var(--by, 92%));
   animation: higea-bubble-expand 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
@@ -42,10 +42,11 @@
   }
 }
 
-/* Botón flotante global de cambio de tema (accesible en todas las pantallas web y app) */
+/* Botón flotante global de cambio de tema: abajo a la izquierda */
 .higea-theme-toggle-fab {
   position: fixed;
-  right: 18px;
+  left: 18px;
+  right: auto;
   bottom: 20px;
   z-index: 9990;
   width: 44px;
@@ -84,13 +85,14 @@
   justify-content: center;
 }
 
-/* En móvil / App de pacientes, elevar el botón sobre la barra inferior */
+/* En móvil / App de pacientes: abajo a la izquierda, encima de la barra inferior sin estorbar */
 @media (max-width: 640px) {
   .higea-theme-toggle-fab {
-    right: 14px;
-    bottom: 84px;
-    width: 40px;
-    height: 40px;
+    left: 14px;
+    right: auto;
+    bottom: 92px;
+    width: 38px;
+    height: 38px;
   }
 }
 
@@ -100,14 +102,20 @@
    ========================================================================== */
 
 html[data-theme='dark'] {
+  --higea-slate: #111827;
   --higea-bg: #111827;
   --higea-surface: #1E293B;
   --higea-surface-2: #172033;
-  --higea-border: rgba(148, 163, 184, 0.2);
+  --higea-navy: #F8FAFC;
+  --higea-navy-soft: #E2E8F0;
+  --higea-muted: #CBD5E1;
+  --higea-border: rgba(148, 163, 184, 0.22);
+  --higea-border-strong: rgba(148, 163, 184, 0.32);
   --higea-text: #F8FAFC;
   --higea-text-muted: #CBD5E1;
 }
 
+html[data-theme='dark'],
 html[data-theme='dark'] body,
 html[data-theme='dark'] #root {
   background-color: #111827 !important;
@@ -115,51 +123,136 @@ html[data-theme='dark'] #root {
 }
 
 html[data-theme='dark'] .higea-theme-toggle-fab {
-  background: rgba(30, 41, 59, 0.94);
+  background: rgba(30, 41, 59, 0.95);
   color: #FDE68A;
-  border-color: rgba(45, 212, 191, 0.48);
+  border-color: rgba(45, 212, 191, 0.5);
   box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.65);
 }
 
-/* Tarjetas, paneles, headers, sidebars, inputs y modales */
+/* -------------------- NAVBAR & LANDING PAGE -------------------- */
+html[data-theme='dark'] header,
+html[data-theme='dark'] .higea-topbar-shell {
+  background-color: rgba(17, 24, 39, 0.92) !important;
+  background-image: none !important;
+  border-bottom-color: rgba(148, 163, 184, 0.2) !important;
+  color: #F8FAFC !important;
+}
+
+html[data-theme='dark'] header nav,
+html[data-theme='dark'] header a {
+  color: #E2E8F0;
+}
+
+html[data-theme='dark'] header a:hover {
+  color: #5EEAD4;
+}
+
+/* Primer bloque de la Landing Page y secciones claras */
+html[data-theme='dark'] section[style*='rgb(248, 250, 252)'],
+html[data-theme='dark'] section[style*='rgb(244, 246, 248)'],
+html[data-theme='dark'] section[style*='rgb(255, 255, 255)'],
+html[data-theme='dark'] section[style*='#f8fafc'],
+html[data-theme='dark'] section[style*='#F8FAFC'],
+html[data-theme='dark'] section[style*='#ffffff'],
+html[data-theme='dark'] section[style*='#FFFFFF'] {
+  background: radial-gradient(ellipse 80% 50% at 50% 0%, rgba(20, 184, 166, 0.14) 0%, #111827 65%) !important;
+}
+
+/* -------------------- LOGIN & REGISTER (ESCENA 3D + MONOLITO) -------------------- */
+html[data-theme='dark'] .higea-auth-stage {
+  background: radial-gradient(circle at 22% 18%, rgba(20, 184, 166, 0.16) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(14, 165, 233, 0.14) 0%, transparent 45%),
+    #0F172A !important;
+  color: #F8FAFC !important;
+}
+
+html[data-theme='dark'] .higea-auth-monolith,
+html[data-theme='dark'] .higea-auth-hud-card {
+  background: rgba(30, 41, 59, 0.92) !important;
+  background-color: #1E293B !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  box-shadow: 0 28px 65px -25px rgba(0, 0, 0, 0.72) !important;
+  color: #F8FAFC !important;
+}
+
+html[data-theme='dark'] .higea-auth-topbar a,
+html[data-theme='dark'] .higea-auth-topbar button {
+  color: #F8FAFC;
+}
+
+/* -------------------- DASHBOARDS DE DOCTOR & ADMINISTRADOR -------------------- */
+html[data-theme='dark'] .higea-dash-layout,
+html[data-theme='dark'] .higea-dash-main {
+  background-color: #111827 !important;
+  background-image: none !important;
+  color: #F8FAFC !important;
+}
+
+html[data-theme='dark'] .higea-top-dock {
+  background: rgba(30, 41, 59, 0.92) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  box-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.55) !important;
+}
+
+html[data-theme='dark'] .higea-top-nav-btn {
+  color: #CBD5E1 !important;
+}
+
+html[data-theme='dark'] .higea-top-nav-btn:hover {
+  background-color: rgba(45, 212, 191, 0.14) !important;
+  color: #FFFFFF !important;
+}
+
+html[data-theme='dark'] .higea-top-nav-btn.is-active {
+  background: linear-gradient(135deg, #0D9488 0%, #14B8A6 100%) !important;
+  color: #FFFFFF !important;
+}
+
 html[data-theme='dark'] .higea-card,
-html[data-theme='dark'] .higea-auth-hud-card,
+html[data-theme='dark'] .higea-interactive-card,
+html[data-theme='dark'] .higea-kpi-strip,
+html[data-theme='dark'] .higea-kpi-cell,
 html[data-theme='dark'] .pm-card,
 html[data-theme='dark'] .pm-sheet,
 html[data-theme='dark'] .pm-modal-card {
+  background: #1E293B !important;
   background-color: #1E293B !important;
   background-image: none !important;
   border-color: rgba(148, 163, 184, 0.2) !important;
   color: #F8FAFC !important;
 }
 
+html[data-theme='dark'] .higea-kpi-cell:hover,
+html[data-theme='dark'] .higea-row-hover:hover {
+  background-color: #263449 !important;
+}
+
+/* -------------------- APP MÓVIL DE PACIENTES -------------------- */
 html[data-theme='dark'] .pm-app-root,
 html[data-theme='dark'] .pm-tab-stage {
   background: #111827 !important;
   color: #F8FAFC !important;
 }
 
-html[data-theme='dark'] .pm-bottom-nav,
-html[data-theme='dark'] .pm-topbar,
-html[data-theme='dark'] header,
-html[data-theme='dark'] nav,
-html[data-theme='dark'] aside {
-  border-color: rgba(148, 163, 184, 0.18) !important;
-}
-
 html[data-theme='dark'] .pm-bottom-nav {
   background: rgba(17, 24, 39, 0.96) !important;
+  border-top-color: rgba(148, 163, 184, 0.2) !important;
   box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45) !important;
 }
 
-/* Inputs, selects y textareas */
+html[data-theme='dark'] .pm-topbar {
+  background: rgba(17, 24, 39, 0.94) !important;
+  border-bottom-color: rgba(148, 163, 184, 0.2) !important;
+}
+
+/* -------------------- INPUTS, BOTONES Y CONTROLES -------------------- */
 html[data-theme='dark'] .higea-input,
 html[data-theme='dark'] input:not([type='checkbox']):not([type='radio']):not([type='range']),
 html[data-theme='dark'] select,
 html[data-theme='dark'] textarea {
   background-color: #172033 !important;
   color: #FFFFFF !important;
-  border-color: rgba(148, 163, 184, 0.28) !important;
+  border-color: rgba(148, 163, 184, 0.3) !important;
 }
 
 html[data-theme='dark'] input::placeholder,
@@ -170,40 +263,50 @@ html[data-theme='dark'] textarea::placeholder {
 html[data-theme='dark'] .btn-ghost-light {
   background-color: #1E293B !important;
   color: #F8FAFC !important;
-  border-color: rgba(148, 163, 184, 0.26) !important;
+  border-color: rgba(148, 163, 184, 0.28) !important;
 }
 
-/* Conversión inteligente de estilos en línea claros -> grises oscuros */
+html[data-theme='dark'] .btn-ghost-light:hover:not(:disabled) {
+  background-color: #263449 !important;
+  border-color: #14B8A6 !important;
+  color: #FFFFFF !important;
+}
+
+/* -------------------- CONVERSIÓN DE ESTILOS EN LÍNEA CLAROS (DOM rgb/rgba) -------------------- */
+/* Fondos blancos -> gris oscuro #1E293B */
 html[data-theme='dark'] [style*='background-color: rgb(255, 255, 255)'],
-html[data-theme='dark'] [style*='background-color: #fff'],
-html[data-theme='dark'] [style*='background-color: #FFF'],
-html[data-theme='dark'] [style*='background-color: white'],
+html[data-theme='dark'] [style*='background-color: rgba(255, 255, 255'],
 html[data-theme='dark'] [style*='background: rgb(255, 255, 255)'],
-html[data-theme='dark'] [style*='background: #fff'],
-html[data-theme='dark'] [style*='background: #FFF'],
-html[data-theme='dark'] [style*='background-color: rgba(255, 255, 255'] {
+html[data-theme='dark'] [style*='background: rgba(255, 255, 255'],
+html[data-theme='dark'] [style*='linear-gradient'][style*='rgb(255, 255, 255)'],
+html[data-theme='dark'] [style*='linear-gradient'][style*='rgba(255, 255, 255, 0.9'] {
+  background: #1E293B !important;
   background-color: #1E293B !important;
 }
 
+/* Fondos gris/menta muy claros -> gris carbón #172033 */
 html[data-theme='dark'] [style*='background-color: rgb(248, 250, 252)'],
-html[data-theme='dark'] [style*='background-color: #f8fafc'],
-html[data-theme='dark'] [style*='background-color: #F8FAFC'],
-html[data-theme='dark'] [style*='background: #F8FAFC'],
+html[data-theme='dark'] [style*='background-color: rgba(248, 250, 252'],
+html[data-theme='dark'] [style*='background: rgb(248, 250, 252)'],
+html[data-theme='dark'] [style*='background: rgba(248, 250, 252'],
+html[data-theme='dark'] [style*='background-color: rgb(244, 246, 248)'],
 html[data-theme='dark'] [style*='background-color: rgb(241, 245, 249)'],
-html[data-theme='dark'] [style*='background-color: #f1f5f9'],
-html[data-theme='dark'] [style*='background-color: #F1F5F9'],
-html[data-theme='dark'] [style*='background-color: #EFFAF8'],
-html[data-theme='dark'] [style*='background-color: #F0FDFA'] {
+html[data-theme='dark'] [style*='background-color: rgba(241, 245, 249'],
+html[data-theme='dark'] [style*='background: rgb(241, 245, 249)'],
+html[data-theme='dark'] [style*='background-color: rgb(240, 253, 250)'],
+html[data-theme='dark'] [style*='background-color: rgb(239, 250, 248)'],
+html[data-theme='dark'] [style*='background-color: rgb(236, 254, 255)'],
+html[data-theme='dark'] [style*='background-color: rgb(249, 250, 251)'],
+html[data-theme='dark'] [style*='background-color: rgb(243, 244, 246)'],
+html[data-theme='dark'] [style*='background-color: rgba(254, 243, 199'],
+html[data-theme='dark'] [style*='linear-gradient'][style*='rgb(248, 250, 252)'],
+html[data-theme='dark'] [style*='radial-gradient'][style*='rgb(248, 250, 252)'] {
+  background: #172033 !important;
   background-color: #172033 !important;
 }
 
-html[data-theme='dark'] main[style*='radial-gradient'],
-html[data-theme='dark'] div[style*='radial-gradient'][style*='#F8FAFC'],
-html[data-theme='dark'] div[style*='linear-gradient'][style*='#F8FAFC'] {
-  background: radial-gradient(circle at 20% 10%, rgba(20, 184, 166, 0.14), transparent 46%), #111827 !important;
-}
-
-/* Conversión de textos negros/oscuros -> blanco; los textos ya blancos permanecen intactos */
+/* -------------------- CONVERSIÓN DE TEXTOS OSCUROS -> BLANCO -------------------- */
+/* Los textos que ya son blancos (#FFFFFF) permanecen intactos */
 html[data-theme='dark'] h1,
 html[data-theme='dark'] h2,
 html[data-theme='dark'] h3,
@@ -216,25 +319,27 @@ html[data-theme='dark'] td {
 }
 
 html[data-theme='dark'] [style*='color: rgb(15, 23, 42)'],
-html[data-theme='dark'] [style*='color: #0F172A'],
-html[data-theme='dark'] [style*='color: #0f172a'],
+html[data-theme='dark'] [style*='color: rgba(15, 23, 42'],
 html[data-theme='dark'] [style*='color: rgb(30, 41, 59)'],
-html[data-theme='dark'] [style*='color: #1E293B'],
-html[data-theme='dark'] [style*='color: #1e293b'],
+html[data-theme='dark'] [style*='color: rgb(17, 24, 39)'],
+html[data-theme='dark'] [style*='color: rgb(31, 41, 55)'],
 html[data-theme='dark'] [style*='color: rgb(0, 0, 0)'],
-html[data-theme='dark'] [style*='color: #000'],
 html[data-theme='dark'] [style*='color: black'] {
   color: #FFFFFF !important;
 }
 
 html[data-theme='dark'] [style*='color: rgb(51, 65, 85)'],
-html[data-theme='dark'] [style*='color: #334155'],
 html[data-theme='dark'] [style*='color: rgb(71, 85, 105)'],
-html[data-theme='dark'] [style*='color: #475569'],
 html[data-theme='dark'] [style*='color: rgb(100, 116, 139)'],
-html[data-theme='dark'] [style*='color: #64748B'],
-html[data-theme='dark'] [style*='color: #64748b'] {
+html[data-theme='dark'] [style*='color: rgb(55, 65, 81)'],
+html[data-theme='dark'] [style*='color: rgb(75, 85, 99)'],
+html[data-theme='dark'] [style*='color: rgb(107, 114, 128)'] {
   color: #E2E8F0 !important;
+}
+
+/* Enlaces / etiquetas turquesa oscuras -> turquesa brillante legible en fondo oscuro */
+html[data-theme='dark'] [style*='color: rgb(15, 118, 110)'] {
+  color: #5EEAD4 !important;
 }
 
 /* Tablas, divisores y bordes sutiles en oscuro */
@@ -248,5 +353,6 @@ html[data-theme='dark'] hr {
 
 /* Preservar visibilidad nítida del CAPTCHA SVG sobre tema oscuro */
 html[data-theme='dark'] img[alt*='CAPTCHA'] {
-  border: 1px solid rgba(45, 212, 191, 0.35);
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  background-color: #F0FDFA !important;
 }
