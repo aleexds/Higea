@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlarmClock,
   AlertTriangle,
+  BellRing,
   Camera,
   Check,
   CheckCircle2,
@@ -15,12 +17,23 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Share2,
   ShieldAlert,
   Sparkles,
   Utensils,
   X,
 } from 'lucide-react';
 import { patientApi } from '../../services/patientApi';
+import {
+  cancelMedicationClockAlarm,
+  getTrackedMedAlarmMap,
+  scheduleNativeReminder,
+  setMedicationClockAlarm,
+  shareClinicalText,
+  showNativeNotification,
+  syncAndCleanupExpiredMedicationAlarms,
+  triggerHaptic,
+} from '../../utils/nativeAndroid';
 import NutritionPlate3DCanvas from '../doctor/nutrition/NutritionPlate3DCanvas';
 import PhysioAnatomy3DCanvas from '../doctor/physio/PhysioAnatomy3DCanvas';
 import PatientMobilePoseCamera from './PatientMobilePoseCamera';
@@ -57,6 +70,9 @@ export default function PatientMobileCarePlan({
 
   const [takenMedIds, setTakenMedIds] = useState({});
   const [waterMl, setWaterMl] = useState(0);
+  const [waterReminderFeedback, setWaterReminderFeedback] = useState('');
+  const [medAlarmsMap, setMedAlarmsMap] = useState(() => getTrackedMedAlarmMap());
+  const [medAlarmToast, setMedAlarmToast] = useState('');
   const [aiHydration, setAiHydration] = useState(null);
   const [loadingHydrationAi, setLoadingHydrationAi] = useState(false);
   const [showHydrationToast, setShowHydrationToast] = useState(false);
@@ -158,6 +174,12 @@ export default function PatientMobileCarePlan({
       }
       if (prev < waterTarget && next >= waterTarget) {
         setShowHydrationToast(true);
+        triggerHaptic(55);
+        showNativeNotification({
+          title: '¡Meta de hidratación alcanzada! · Higea',
+          body: `Completaste tu objetivo personalizado de ${waterTarget} ml hoy. Sigue hidratándote con pequeños sorbos.`,
+          id: 8001,
+        });
       }
       return next;
     });
@@ -202,6 +224,7 @@ export default function PatientMobileCarePlan({
         doctorName: m.doctor?.full_name || 'Médico Higea',
         medicalArea: formatMedicalArea(m.doctor?.specialty),
         schedules: Array.isArray(m.schedules) ? m.schedules : [],
+        endDateIso: m.end_date ? new Date(`${String(m.end_date).slice(0, 10)}T23:59:59`).toISOString() : null,
       });
     });
 
@@ -212,6 +235,15 @@ export default function PatientMobileCarePlan({
       const key = `${String(name).toLowerCase().trim()}_${String(rx.dosage || '').toLowerCase().trim()}`;
       if (seen.has(key)) return;
       seen.add(key);
+      let computedEndIso = null;
+      const daysMatch = String(rx.duration || '').match(/(\d+)\s*d[ií]a/i);
+      if (daysMatch) {
+        const base = rx.date ? new Date(`${String(rx.date).slice(0, 10)}T23:59:59`) : new Date();
+        if (!Number.isNaN(base.getTime())) {
+          base.setDate(base.getDate() + Number(daysMatch[1]));
+          computedEndIso = base.toISOString();
+        }
+      }
       list.push({
         id: `gmrx-${rx.id || idx}`,
         name,
@@ -221,11 +253,22 @@ export default function PatientMobileCarePlan({
         doctorName: 'Dra. Valeria Méndez Rojas',
         medicalArea: 'Medicina General',
         schedules: [],
+        endDateIso: computedEndIso,
       });
     });
 
     return list;
   }, [rawMedications, vitals?.prescriptions]);
+
+  // Limpieza automática de alarmas cuando una receta vence o es finalizada por el doctor
+  useEffect(() => {
+    const removed = syncAndCleanupExpiredMedicationAlarms(unifiedMedications);
+    if (removed.length > 0) {
+      setMedAlarmsMap(getTrackedMedAlarmMap());
+      setMedAlarmToast(`Receta finalizada: se desactivó automáticamente la alarma de ${removed[0].name}.`);
+      window.setTimeout(() => setMedAlarmToast(''), 5000);
+    }
+  }, [unifiedMedications]);
 
   const mealPlan = Array.isArray(nutrition?.meal_plan) ? nutrition.meal_plan : [];
   const activeMeal = mealPlan[activeMealIdx] || mealPlan[0] || null;
@@ -425,6 +468,23 @@ export default function PatientMobileCarePlan({
             </div>
           </div>
 
+          {medAlarmToast && (
+            <div
+              role="status"
+              style={{
+                padding: '0.68rem 0.85rem',
+                borderRadius: '14px',
+                backgroundColor: 'rgba(13, 148, 136, 0.1)',
+                border: '1px solid rgba(13, 148, 136, 0.25)',
+                color: '#0F766E',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+              }}
+            >
+              {medAlarmToast}
+            </div>
+          )}
+
           {unifiedMedications.length === 0 ? (
             <div
               style={{
@@ -548,6 +608,88 @@ export default function PatientMobileCarePlan({
                       <AlertTriangle size={12} /> {med.foodWarnings}
                     </div>
                   )}
+
+                  <div
+                    style={{ display: 'flex', gap: '0.45rem', marginTop: '0.2rem', paddingTop: '0.45rem', borderTop: '1px solid rgba(15, 23, 42, 0.06)' }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const existingAlarm = medAlarmsMap[med.id];
+                        if (existingAlarm) {
+                          cancelMedicationClockAlarm(med.id);
+                          setMedAlarmsMap(getTrackedMedAlarmMap());
+                          setMedAlarmToast(`Alarma de ${med.name} desactivada.`);
+                          window.setTimeout(() => setMedAlarmToast(''), 4000);
+                          return;
+                        }
+                        const schedTime = med.schedules?.[0]?.scheduled_time || '';
+                        const [hRaw, mRaw] = String(schedTime).split(':');
+                        const hour = Number.isFinite(Number(hRaw)) && hRaw !== '' ? Number(hRaw) : 8;
+                        const minute = Number.isFinite(Number(mRaw)) && mRaw !== '' ? Number(mRaw) : 0;
+                        setMedicationClockAlarm({
+                          medId: med.id,
+                          name: med.name,
+                          dosage: med.dosage,
+                          hour,
+                          minute,
+                          daily: true,
+                          endDateIso: med.endDateIso,
+                        });
+                        setMedAlarmsMap(getTrackedMedAlarmMap());
+                        const hh = String(hour).padStart(2, '0');
+                        const mm = String(minute).padStart(2, '0');
+                        showNativeNotification({
+                          title: 'Alarma creada en tu Reloj · Higea',
+                          body: `${med.name} ${med.dosage || ''} a las ${hh}:${mm}. Se desactivará automáticamente al finalizar la receta.`,
+                          id: 7001,
+                        });
+                        setMedAlarmToast(
+                          `Alarma programada en el Reloj de Android (${hh}:${mm}). Se desactivará al terminar la receta.`
+                        );
+                        window.setTimeout(() => setMedAlarmToast(''), 5000);
+                      }}
+                      className={medAlarmsMap[med.id] ? 'btn-primary' : 'btn-ghost-light'}
+                      style={{
+                        flex: 1,
+                        padding: '0.4rem 0.55rem',
+                        fontSize: '0.72rem',
+                        borderRadius: '10px',
+                        color: medAlarmsMap[med.id] ? '#FFFFFF' : '#0F766E',
+                      }}
+                    >
+                      <AlarmClock size={13} />{' '}
+                      {medAlarmsMap[med.id]
+                        ? `Alarma ${String(medAlarmsMap[med.id].hour).padStart(2, '0')}:${String(
+                            medAlarmsMap[med.id].minute
+                          ).padStart(2, '0')}`
+                        : 'Alarma Reloj'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        shareClinicalText({
+                          title: `Receta Médica Higea · ${med.name}`,
+                          text: [
+                            `Receta Médica · Clínica Higea (${med.medicalArea})`,
+                            `Medicamento: ${med.name} ${med.dosage || ''}`.trim(),
+                            `Prescrito por: ${med.doctorName}`,
+                            med.instructions ? `Indicaciones: ${med.instructions}` : null,
+                            med.foodWarnings ? `Advertencia: ${med.foodWarnings}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join('\n'),
+                        });
+                      }}
+                      className="btn-ghost-light"
+                      style={{ flex: 1, padding: '0.4rem 0.55rem', fontSize: '0.72rem', borderRadius: '10px' }}
+                    >
+                      <Share2 size={13} /> Compartir receta
+                    </button>
+                  </div>
                 </article>
               );
             })
@@ -724,6 +866,71 @@ export default function PatientMobileCarePlan({
                     {aiHydration.rationale}
                   </div>
                 ) : null}
+
+                {/* Recordatorio nativo de hidratación en Android */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    paddingTop: '0.42rem',
+                    borderTop: '1px solid rgba(2, 132, 199, 0.12)',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const remaining = Math.max(0, waterTarget - waterMl);
+                      scheduleNativeReminder({
+                        title: 'Hora de tomar agua · Higea',
+                        body:
+                          remaining > 0
+                            ? `Toma un vaso de 250 ml. Te faltan ${remaining} ml para tu meta de hoy (${waterTarget} ml).`
+                            : `Mantén tu hidratación con un pequeño sorbo de agua.`,
+                        triggerAtMs: Date.now() + 2 * 60 * 60 * 1000,
+                        requestCode: 8102,
+                      });
+                      showNativeNotification({
+                        title: 'Recordatorio de agua activado',
+                        body: 'Te avisaremos en 2 horas desde tu dispositivo Android para tu próximo vaso de agua.',
+                        id: 8103,
+                      });
+                      setWaterReminderFeedback('Recordatorio de agua programado en 2 horas.');
+                      window.setTimeout(() => setWaterReminderFeedback(''), 4000);
+                    }}
+                    className="btn-ghost-light"
+                    style={{ flex: 1, padding: '0.4rem 0.58rem', fontSize: '0.71rem', borderRadius: '10px', color: '#0369A1' }}
+                  >
+                    <BellRing size={12} /> Recordar en 2h
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const remaining = Math.max(0, waterTarget - waterMl);
+                      scheduleNativeReminder({
+                        title: 'Hora de tomar agua · Higea',
+                        body:
+                          remaining > 0
+                            ? `Toma un vaso de 250 ml ahora. Llevas ${waterMl} de ${waterTarget} ml hoy.`
+                            : `¡Excelente hidratación hoy! Recuerda dar un sorbo de agua si tienes sed.`,
+                        triggerAtMs: Date.now() + 6000,
+                        requestCode: 8104,
+                      });
+                      setWaterReminderFeedback('Alerta de agua programada: sonará en 6 segundos.');
+                      window.setTimeout(() => setWaterReminderFeedback(''), 5000);
+                    }}
+                    className="btn-ghost-light"
+                    style={{ padding: '0.4rem 0.62rem', fontSize: '0.71rem', borderRadius: '10px', color: '#0F766E' }}
+                  >
+                    <Droplets size={12} /> Probar (6s)
+                  </button>
+                </div>
+                {waterReminderFeedback && (
+                  <div style={{ fontSize: '0.69rem', fontWeight: 600, color: '#0F766E' }}>
+                    {waterReminderFeedback}
+                  </div>
+                )}
               </div>
 
               {/* Plato 3D Interactivo + selector de tiempos de comida */}

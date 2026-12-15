@@ -14,8 +14,15 @@ import {
   X,
   XCircle,
   AlertCircle,
+  BellRing,
+  CalendarPlus,
 } from 'lucide-react';
 import { patientApi } from '../../services/patientApi';
+import {
+  addAppointmentToNativeCalendar,
+  scheduleNativeReminder,
+  showNativeNotification,
+} from '../../utils/nativeAndroid';
 
 const STATUS_STYLE = {
   scheduled: { label: 'Programada', bg: 'rgba(13, 148, 136, 0.12)', color: '#0F766E' },
@@ -528,7 +535,7 @@ export default function PatientMobileAppointments({
 
                 {/* Acciones para citas activas */}
                 {isActive && !isRescheduling && (
-                  <div style={{ display: 'flex', gap: '0.45rem', paddingTop: '0.45rem', borderTop: '1px solid rgba(15, 23, 42, 0.06)' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', paddingTop: '0.45rem', borderTop: '1px solid rgba(15, 23, 42, 0.06)' }}>
                     {isCancelling ? (
                       <>
                         <button
@@ -570,14 +577,61 @@ export default function PatientMobileAppointments({
                         </button>
                         <button
                           type="button"
+                          onClick={() => {
+                            const ok = addAppointmentToNativeCalendar(appt);
+                            setFeedback({
+                              type: ok ? 'ok' : 'error',
+                              text: ok
+                                ? 'Abriendo el Calendario de tu dispositivo con los datos de tu cita.'
+                                : 'No se pudo abrir el calendario del dispositivo.',
+                            });
+                          }}
+                          className="btn-ghost-light"
+                          style={{ flex: 1, padding: '0.44rem 0.6rem', fontSize: '0.74rem', borderRadius: '10px', color: '#0F766E' }}
+                        >
+                          <CalendarPlus size={13} /> Calendario
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const apptTime = new Date(appt.scheduled_at).getTime();
+                            const oneHourBefore = apptTime - 60 * 60 * 1000;
+                            const triggerAt = oneHourBefore > Date.now() + 10000 ? oneHourBefore : Date.now() + 6000;
+                            const area = appt.medical_area || appt.doctor?.specialty || 'Consulta';
+                            const docName = appt.doctor?.full_name || 'tu especialista';
+                            scheduleNativeReminder({
+                              title: `Recordatorio de cita · ${area}`,
+                              body: `Tienes cita con ${docName} el ${dt.day} ${dt.month} a las ${dt.time}.`,
+                              triggerAtMs: triggerAt,
+                              requestCode: Number(appt.id) || 101,
+                            });
+                            showNativeNotification({
+                              title: 'Recordatorio activado · Higea',
+                              body: `Te avisaremos antes de tu cita de ${area} (${dt.day} ${dt.month} · ${dt.time}).`,
+                              id: (Number(appt.id) || 100) + 5000,
+                            });
+                            setFeedback({
+                              type: 'ok',
+                              text:
+                                oneHourBefore > Date.now() + 10000
+                                  ? 'Recordatorio nativo programado en Android 1 hora antes de tu cita.'
+                                  : 'Recordatorio nativo programado en Android (llegará en unos segundos).',
+                            });
+                          }}
+                          className="btn-ghost-light"
+                          style={{ flex: 1, padding: '0.44rem 0.6rem', fontSize: '0.74rem', borderRadius: '10px', color: '#0D9488' }}
+                        >
+                          <BellRing size={13} /> Recordar
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setConfirmCancelId(appt.id)}
                           style={{
-                            flex: 1,
                             border: '1px solid rgba(239, 68, 68, 0.25)',
                             backgroundColor: '#FEF2F2',
                             color: '#B91C1C',
                             borderRadius: '10px',
-                            padding: '0.44rem 0.6rem',
+                            padding: '0.44rem 0.65rem',
                             fontSize: '0.74rem',
                             fontWeight: 600,
                             display: 'inline-flex',
