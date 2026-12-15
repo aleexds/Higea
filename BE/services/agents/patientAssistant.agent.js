@@ -407,9 +407,10 @@ async function runPatientAssistant({ user, message, channel = 'text', history = 
 
       const gmRx = Array.isArray(generalRec?.prescriptions_json)
         ? generalRec.prescriptions_json.map((r) => ({
-            nombre: `${r.medication_name || r.name || ''} ${r.dosage || ''}`.trim(),
+            nombre: `${r.medication_name || r.medication || r.name || ''} ${r.dosage || ''}`.trim(),
             frecuencia: r.frequency || '',
             duracion: r.duration || '',
+            indicaciones: r.instructions || r.indication || '',
           }))
         : [];
 

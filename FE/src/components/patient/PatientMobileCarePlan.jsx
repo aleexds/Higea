@@ -207,7 +207,7 @@ export default function PatientMobileCarePlan({
 
     const gmRx = Array.isArray(vitals?.prescriptions) ? vitals.prescriptions : [];
     gmRx.forEach((rx, idx) => {
-      const name = rx.medication_name || rx.name;
+      const name = rx.medication_name || rx.medication || rx.name;
       if (!name) return;
       const key = `${String(name).toLowerCase().trim()}_${String(rx.dosage || '').toLowerCase().trim()}`;
       if (seen.has(key)) return;
@@ -216,7 +216,7 @@ export default function PatientMobileCarePlan({
         id: `gmrx-${rx.id || idx}`,
         name,
         dosage: rx.dosage || '',
-        instructions: [rx.frequency, rx.duration, rx.indication].filter(Boolean).join(' · '),
+        instructions: [rx.frequency, rx.duration, rx.instructions || rx.indication].filter(Boolean).join(' · '),
         foodWarnings: rx.safety_summary || '',
         doctorName: 'Dra. Valeria Méndez Rojas',
         medicalArea: 'Medicina General',

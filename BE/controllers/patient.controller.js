@@ -145,7 +145,21 @@ async function getPatientOverview(req, res, next) {
         : Promise.resolve(null),
     ]);
 
-    const gmPrescriptions = Array.isArray(generalRec?.prescriptions_json) ? generalRec.prescriptions_json : [];
+    const rawGmPrescriptions = Array.isArray(generalRec?.prescriptions_json) ? generalRec.prescriptions_json : [];
+    const gmPrescriptions = rawGmPrescriptions
+      .map((rx) => {
+        const resolvedName = String(rx?.medication_name || rx?.medication || rx?.name || '').trim();
+        const resolvedIndication = String(rx?.indication || rx?.instructions || '').trim();
+        return {
+          ...rx,
+          name: resolvedName,
+          medication_name: resolvedName,
+          medication: resolvedName,
+          indication: resolvedIndication,
+          instructions: resolvedIndication,
+        };
+      })
+      .filter((rx) => Boolean(rx.name));
     const gmLabOrders = Array.isArray(generalRec?.lab_orders_json) ? generalRec.lab_orders_json : [];
 
     return res.status(200).json({
@@ -459,7 +473,7 @@ async function buildIcePayload(patient) {
     activeMeds.push({ name: m.name, dosage: m.dosage || '' });
   });
   (Array.isArray(generalRec?.prescriptions_json) ? generalRec.prescriptions_json : []).forEach((rx) => {
-    const name = rx.medication_name || rx.name;
+    const name = rx.medication_name || rx.medication || rx.name;
     const key = String(name || '').toLowerCase().trim();
     if (!key || seen.has(key)) return;
     seen.add(key);
