@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -286,9 +286,22 @@ export default function PatientAppLoginPage() {
               </div>
 
               <div>
-                <label htmlFor="patient-app-pass" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.32rem' }}>
-                  Contraseña
-                </label>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.32rem' }}>
+                  <label htmlFor="patient-app-pass" style={{ fontSize: '0.78rem', fontWeight: 600, color: '#0F172A' }}>
+                    Contraseña
+                  </label>
+                  <Link
+                    to="/forgot-password"
+                    style={{
+                      fontSize: '0.74rem',
+                      fontWeight: 600,
+                      color: '#0D9488',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    ¿Olvidaste tu contraseña?
+                  </Link>
+                </div>
                 <div style={{ position: 'relative' }}>
                   <input
                     id="patient-app-pass"
