@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BellRing,
   Building2,
   ChevronRight,
   HeartPulse,
@@ -11,11 +12,13 @@ import {
   Scale,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
 } from 'lucide-react';
 import PatientEmergencyCardModal from './PatientEmergencyCardModal';
 import PatientCostaRicaLegalModal from './PatientCostaRicaLegalModal';
 import PatientInstallAppCard from './PatientInstallAppCard';
 import TwoFactorSettingsModal from '../TwoFactorSettingsModal';
+import { scheduleNativeReminder, showNativeNotification } from '../../utils/nativeAndroid';
 
 const GENDER_LABELS = {
   M: 'Masculino',
@@ -200,6 +203,76 @@ export default function PatientMobileProfile({
               <ShieldCheck size={13} color="#0D9488" /> <span>Seguro: <strong>{patient.insurance_info}</strong></span>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* INTEGRACIÓN NATIVA ANDROID: NOTIFICACIONES Y RECORDATORIOS DEL SISTEMA */}
+      <section
+        style={{
+          backgroundColor: '#FFFFFF',
+          borderRadius: '20px',
+          padding: '0.95rem 1.05rem',
+          border: '1px solid rgba(13, 148, 136, 0.2)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.6rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          <div
+            style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '12px',
+              backgroundColor: 'rgba(13, 148, 136, 0.12)',
+              color: '#0F766E',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Smartphone size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#0F172A' }}>
+              Notificaciones nativas del dispositivo
+            </div>
+            <div style={{ fontSize: '0.72rem', color: '#64748B', lineHeight: 1.35 }}>
+              Recordatorios en tu barra de Android para citas, medicamentos y calendario.
+            </div>
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+          <button
+            type="button"
+            onClick={() =>
+              showNativeNotification({
+                title: 'Higea Clínica conectada',
+                body: `Hola ${user?.full_name?.split(' ')[0] || 'paciente'}, tus alertas clínicas nativas están activas.`,
+                id: 9001,
+              })
+            }
+            className="btn-ghost-light"
+            style={{ padding: '0.52rem 0.65rem', borderRadius: '11px', fontSize: '0.74rem', fontWeight: 700, color: '#0F766E' }}
+          >
+            <BellRing size={13} /> Probar ahora
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              scheduleNativeReminder({
+                title: 'Recordatorio clínico · Higea',
+                body: 'Notificación programada en segundo plano desde Android AlarmManager.',
+                triggerAtMs: Date.now() + 5000,
+                requestCode: 9002,
+              })
+            }
+            className="btn-primary"
+            style={{ padding: '0.52rem 0.65rem', borderRadius: '11px', fontSize: '0.74rem' }}
+          >
+            <BellRing size={13} /> Avisar en 5s
+          </button>
         </div>
       </section>
 

@@ -1,10 +1,20 @@
 package cr.higea.patient;
 
 import android.Manifest;
+import android.app.AlarmManager;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.AlarmClock;
+import android.provider.CalendarContract;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -13,9 +23,11 @@ import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
 import org.json.JSONObject;
 
@@ -28,6 +40,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        HigeaReminderReceiver.ensureChannel(this);
         requestMediaPermissionsIfNeeded();
     }
 
@@ -45,6 +58,7 @@ public class MainActivity extends BridgeActivity {
             });
             if (!bridgeRegistered) {
                 webView.addJavascriptInterface(new NativeSpeechBridge(), "HigeaNativeSpeech");
+                webView.addJavascriptInterface(new NativeAndroidBridge(), "HigeaNativeAndroid");
                 bridgeRegistered = true;
             }
         }
@@ -85,8 +99,251 @@ public class MainActivity extends BridgeActivity {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             needed.add(Manifest.permission.RECORD_AUDIO);
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+        }
         if (!needed.isEmpty()) {
             ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), PERMISSION_REQUEST_CODE);
+        }
+    }
+
+    private class NativeAndroidBridge {
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean hasNotificationPermission() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true;
+            return ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            runOnUiThread(() -> requestMediaPermissionsIfNeeded());
+        }
+
+        @JavascriptInterface
+        public boolean showNotification(final String title, final String body, final int notifId) {
+            try {
+                if (!hasNotificationPermission()) {
+                    requestNotificationPermission();
+                    return false;
+                }
+                HigeaReminderReceiver.ensureChannel(MainActivity.this);
+                int id = notifId > 0 ? notifId : (int) (System.currentTimeMillis() & 0x7fffffff);
+
+                Intent openIntent = new Intent(MainActivity.this, MainActivity.class);
+                openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    flags |= PendingIntent.FLAG_IMMUTABLE;
+                }
+                PendingIntent contentIntent = PendingIntent.getActivity(MainActivity.this, id, openIntent, flags);
+
+                NotificationCompat.Builder builder = new NotificationCompat.Builder(
+                    MainActivity.this,
+                    HigeaReminderReceiver.CHANNEL_ID
+                )
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(title != null && !title.trim().isEmpty() ? title : "Higea Clínica")
+                    .setContentText(body != null ? body : "")
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .setDefaults(NotificationCompat.DEFAULT_ALL)
+                    .setContentIntent(contentIntent);
+
+                NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (manager != null) {
+                    manager.notify(id, builder.build());
+                    return true;
+                }
+                return false;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean scheduleReminder(final String title, final String body, final long triggerAtMillis, final int requestCode) {
+            try {
+                if (!hasNotificationPermission()) {
+                    requestNotificationPermission();
+                }
+                HigeaReminderReceiver.ensureChannel(MainActivity.this);
+                AlarmManager alarmManager = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                if (alarmManager == null) return false;
+
+                int reqId = requestCode > 0 ? requestCode : (int) (System.currentTimeMillis() & 0x7fffffff);
+                Intent intent = new Intent(MainActivity.this, HigeaReminderReceiver.class);
+                intent.putExtra(HigeaReminderReceiver.EXTRA_TITLE, title);
+                intent.putExtra(HigeaReminderReceiver.EXTRA_BODY, body);
+                intent.putExtra(HigeaReminderReceiver.EXTRA_NOTIF_ID, reqId);
+
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    flags |= PendingIntent.FLAG_IMMUTABLE;
+                }
+                PendingIntent pendingIntent = PendingIntent.getBroadcast(MainActivity.this, reqId, intent, flags);
+
+                long safeTrigger = Math.max(System.currentTimeMillis() + 3000L, triggerAtMillis);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pendingIntent);
+                } else {
+                    alarmManager.set(AlarmManager.RTC_WAKEUP, safeTrigger, pendingIntent);
+                }
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean addToCalendar(
+            final String title,
+            final String description,
+            final String location,
+            final long startMillis,
+            final long endMillis
+        ) {
+            try {
+                runOnUiThread(() -> {
+                    Intent intent = new Intent(Intent.ACTION_INSERT)
+                        .setData(CalendarContract.Events.CONTENT_URI)
+                        .putExtra(CalendarContract.Events.TITLE, title != null ? title : "Cita Médica Higea")
+                        .putExtra(CalendarContract.Events.DESCRIPTION, description != null ? description : "")
+                        .putExtra(CalendarContract.Events.EVENT_LOCATION, location != null ? location : "Clínica Higea")
+                        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMillis)
+                        .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis > startMillis ? endMillis : startMillis + 30 * 60 * 1000L);
+                    startActivity(intent);
+                });
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean shareText(final String title, final String text) {
+            try {
+                runOnUiThread(() -> {
+                    Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                    sendIntent.setType("text/plain");
+                    sendIntent.putExtra(Intent.EXTRA_SUBJECT, title != null ? title : "Información Clínica Higea");
+                    sendIntent.putExtra(Intent.EXTRA_TEXT, text != null ? text : "");
+                    Intent chooser = Intent.createChooser(sendIntent, title != null ? title : "Compartir con...");
+                    startActivity(chooser);
+                });
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean dialEmergency(final String phone) {
+            try {
+                final String cleaned = (phone != null && !phone.trim().isEmpty()) ? phone.trim() : "911";
+                runOnUiThread(() -> {
+                    Intent dialIntent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + cleaned));
+                    startActivity(dialIntent);
+                });
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void vibrate(final int durationMs) {
+            try {
+                int ms = Math.max(15, Math.min(400, durationMs));
+                Vibrator vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (vibrator == null || !vibrator.hasVibrator()) return;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    vibrator.vibrate(ms);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public boolean setClockAlarm(final String label, final int hour, final int minute, final boolean daily) {
+            try {
+                final int safeHour = Math.max(0, Math.min(23, hour));
+                final int safeMinute = Math.max(0, Math.min(59, minute));
+                final String safeLabel = (label != null && !label.trim().isEmpty()) ? label.trim() : "Medicamento Higea";
+                runOnUiThread(() -> {
+                    Intent intent = new Intent(AlarmClock.ACTION_SET_ALARM)
+                        .putExtra(AlarmClock.EXTRA_MESSAGE, safeLabel)
+                        .putExtra(AlarmClock.EXTRA_HOUR, safeHour)
+                        .putExtra(AlarmClock.EXTRA_MINUTES, safeMinute)
+                        .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+                    if (daily) {
+                        ArrayList<Integer> days = new ArrayList<>();
+                        days.add(Calendar.SUNDAY);
+                        days.add(Calendar.MONDAY);
+                        days.add(Calendar.TUESDAY);
+                        days.add(Calendar.WEDNESDAY);
+                        days.add(Calendar.THURSDAY);
+                        days.add(Calendar.FRIDAY);
+                        days.add(Calendar.SATURDAY);
+                        intent.putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, days);
+                    }
+                    startActivity(intent);
+                });
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean dismissClockAlarm(final String label) {
+            try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false;
+                final String safeLabel = (label != null && !label.trim().isEmpty()) ? label.trim() : "Medicamento Higea";
+                runOnUiThread(() -> {
+                    try {
+                        Intent intent = new Intent(AlarmClock.ACTION_DISMISS_ALARM)
+                            .putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_LABEL)
+                            .putExtra(AlarmClock.EXTRA_MESSAGE, safeLabel);
+                        startActivity(intent);
+                    } catch (Exception ignored) {
+                    }
+                });
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean cancelReminder(final int requestCode) {
+            try {
+                AlarmManager alarmManager = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                if (alarmManager == null) return false;
+                Intent intent = new Intent(MainActivity.this, HigeaReminderReceiver.class);
+                int flags = PendingIntent.FLAG_NO_CREATE;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    flags |= PendingIntent.FLAG_IMMUTABLE;
+                }
+                PendingIntent pendingIntent = PendingIntent.getBroadcast(MainActivity.this, requestCode, intent, flags);
+                if (pendingIntent != null) {
+                    alarmManager.cancel(pendingIntent);
+                    pendingIntent.cancel();
+                }
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
         }
     }
 

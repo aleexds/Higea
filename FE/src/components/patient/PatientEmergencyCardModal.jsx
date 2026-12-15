@@ -10,12 +10,14 @@ import {
   Phone,
   Pill,
   QrCode,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
   X,
 } from 'lucide-react';
 import { patientApi } from '../../services/patientApi';
+import { dialEmergencyNumber, shareClinicalText } from '../../utils/nativeAndroid';
 
 function extractPhone(str = '') {
   const match = String(str || '').match(/\+?[\d\s-]{8,}/);
@@ -329,30 +331,77 @@ export default function PatientEmergencyCardModal({ onClose }) {
                     <strong>{card.emergency_contact}</strong>
                   </div>
                   {emergencyTel && (
-                    <a
-                      href={`tel:${emergencyTel}`}
+                    <button
+                      type="button"
+                      onClick={() => dialEmergencyNumber(emergencyTel)}
                       style={{
                         width: '34px',
                         height: '34px',
                         borderRadius: '11px',
+                        border: 'none',
                         backgroundColor: '#0D9488',
                         color: '#FFFFFF',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        textDecoration: 'none',
+                        cursor: 'pointer',
                         flexShrink: 0,
                       }}
                       aria-label="Llamar contacto ICE"
                     >
                       <Phone size={15} />
-                    </a>
+                    </button>
                   )}
                 </div>
               </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() =>
+                  shareClinicalText({
+                    title: 'Tarjeta Médica de Emergencia (ICE) · Higea',
+                    text: [
+                      `TARJETA MÉDICA DE EMERGENCIA (ICE) · HIGEA`,
+                      `Paciente: ${card.full_name}`,
+                      `Tipo de sangre: ${card.blood_type}`,
+                      `Alergias: ${card.allergies}`,
+                      `Condiciones: ${card.chronic_conditions}`,
+                      `Contacto ICE: ${card.emergency_contact}`,
+                      data?.share_path ? `Enlace QR clínico: ${window.location.origin}${data.share_path}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join('\n'),
+                  })
+                }
+                className="btn-ghost-light"
+                style={{ padding: '0.6rem', borderRadius: '13px', fontSize: '0.76rem', fontWeight: 700 }}
+              >
+                <Share2 size={14} color="#0D9488" />
+                Compartir ICE
+              </button>
+              <button
+                type="button"
+                onClick={() => dialEmergencyNumber('911')}
+                style={{
+                  padding: '0.6rem',
+                  borderRadius: '13px',
+                  border: 'none',
+                  backgroundColor: '#DC2626',
+                  color: '#FFFFFF',
+                  fontSize: '0.76rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.35rem',
+                  cursor: 'pointer',
+                }}
+              >
+                <Phone size={14} />
+                Llamar 911
+              </button>
               <button
                 type="button"
                 onClick={handleCopy}
