@@ -137,7 +137,7 @@ export default function PatientMobileHome({
 
     const gmRx = Array.isArray(vitals?.prescriptions) ? vitals.prescriptions : [];
     gmRx.forEach((rx, idx) => {
-      const name = rx.medication_name || rx.name;
+      const name = rx.medication_name || rx.medication || rx.name;
       if (!name) return;
       const key = `${String(name).toLowerCase().trim()}_${String(rx.dosage || '').toLowerCase().trim()}`;
       if (seen.has(key)) return;
@@ -147,7 +147,7 @@ export default function PatientMobileHome({
         name,
         dosage: rx.dosage || '',
         medicalArea: 'Medicina General',
-        instructions: [rx.frequency, rx.duration, rx.indication].filter(Boolean).join(' · '),
+        instructions: [rx.frequency, rx.duration, rx.instructions || rx.indication].filter(Boolean).join(' · '),
         time: null,
       });
     });
