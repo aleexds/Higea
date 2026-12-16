@@ -276,7 +276,12 @@ async function getMyPatients(req, res, next) {
     const include = [
       { model: db.User, as: 'user', attributes: ['id', 'full_name', 'email', 'cedula', 'phone'] },
       { model: db.Medication, as: 'medications', where: { status: 'active' }, required: false },
-      { model: db.DiagnosticStudy, as: 'diagnosticStudies', required: false, limit: 1, order: [['performed_at', 'DESC']] },
+      {
+        model: db.DiagnosticStudy,
+        as: 'diagnosticStudies',
+        attributes: ['id', 'patient_id', 'modality', 'title', 'performed_at', 'created_at'],
+        required: false,
+      },
     ];
 
     if (!isAdmin) {
@@ -298,6 +303,11 @@ async function getMyPatients(req, res, next) {
 
     const scoped = patients.map((p) => {
       const json = typeof p.toJSON === 'function' ? p.toJSON() : { ...p };
+      if (Array.isArray(json.diagnosticStudies) && json.diagnosticStudies.length > 1) {
+        json.diagnosticStudies.sort(
+          (a, b) => new Date(b.performed_at || b.created_at || 0).getTime() - new Date(a.performed_at || a.created_at || 0).getTime()
+        );
+      }
       if (isDentalDoctor(req.user)) {
         json.assigned_areas = (json.assigned_areas || []).filter(isDentalAreaLabel);
         json.diagnosticStudies = (json.diagnosticStudies || []).filter(
@@ -814,14 +824,17 @@ async function listDiagnosticStudies(req, res, next) {
         },
         { model: db.DiagnosticReport, as: 'reports' },
       ],
-      order: [['performed_at', 'DESC']],
     });
 
+    const sortedStudies = [...studies].sort(
+      (a, b) => new Date(b.performed_at || b.created_at || 0).getTime() - new Date(a.performed_at || a.created_at || 0).getTime()
+    );
+
     const filtered = isImagingDoctor(req.user)
-      ? studies.filter((s) => !isDentalStudyRecord(s))
+      ? sortedStudies.filter((s) => !isDentalStudyRecord(s))
       : isDentalDoctor(req.user)
-        ? studies.filter((s) => !isImagingStudyRecord(s) && s.modality !== 'lab_panel')
-        : studies;
+        ? sortedStudies.filter((s) => !isImagingStudyRecord(s) && s.modality !== 'lab_panel')
+        : sortedStudies;
 
     return res.status(200).json({ success: true, data: filtered });
   } catch (err) {
