@@ -41,6 +41,12 @@ FE/android/app/build/
 FE/android/build/
 FE/public/downloads/*.apk
 *.apk
+*.mp4
+*.mov
+*.mkv
+video_largo_assets/
+video_assets/
+brag-output/
 .vite/
 .cache/
 .DS_Store

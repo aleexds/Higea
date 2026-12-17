@@ -115,7 +115,6 @@ async function getPatientOverview(req, res, next) {
           { model: db.DiagnosticStudy, as: 'study', attributes: ['id', 'title', 'modality', 'performed_at', 'metadata'] },
           { model: db.User, as: 'validator', attributes: ['id', 'full_name', 'specialty'] },
         ],
-        order: [['validated_at', 'DESC']],
       }),
       db.DiagnosticStudy ? db.DiagnosticStudy.count({ where: { patient_id: patient.id } }) : Promise.resolve(0),
       db.Medication.findAll({
@@ -261,9 +260,11 @@ async function getApprovedReports(req, res, next) {
         { model: db.DiagnosticStudy, as: 'study', attributes: ['id', 'title', 'modality', 'file_url', 'performed_at', 'metadata'] },
         { model: db.User, as: 'validator', attributes: ['id', 'full_name', 'specialty', 'license_number'] },
       ],
-      order: [['validated_at', 'DESC']],
     });
-    return res.status(200).json({ success: true, data: reports });
+    const sortedReports = [...reports].sort(
+      (a, b) => new Date(b.validated_at || b.created_at || 0).getTime() - new Date(a.validated_at || a.created_at || 0).getTime()
+    );
+    return res.status(200).json({ success: true, data: sortedReports });
   } catch (err) {
     return next(err);
   }

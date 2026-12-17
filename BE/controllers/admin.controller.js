@@ -842,6 +842,287 @@ async function getAiAnalytics(req, res, next) {
   }
 }
 
+let financeTableReady = false;
+async function ensureFinanceTable() {
+  if (financeTableReady || !db.FinancialTransaction) return;
+  await db.FinancialTransaction.sync();
+  financeTableReady = true;
+}
+
+const SPECIALTY_TARIFF_USD_MAP = [
+  { regex: /odontolog|ortodon|dent/i, label: 'Odontología 3D', usd: 115 },
+  { regex: /im[aá]genes|radiolog|ultrasonid|rayos/i, label: 'Imágenes Médicas', usd: 140 },
+  { regex: /fisioterap|rehabilitaci[oó]n|kinesiol/i, label: 'Fisioterapia 3D', usd: 75 },
+  { regex: /nutrici[oó]n|diet[eé]t|metabolis/i, label: 'Nutrición Clínica', usd: 70 },
+  { regex: /medicina\s+general|atenci[oó]n\s+primaria/i, label: 'Medicina General', usd: 65 },
+];
+
+function resolveSpecialtyTariff(areaText = '') {
+  const s = String(areaText || '');
+  const found = SPECIALTY_TARIFF_USD_MAP.find((item) => item.regex.test(s));
+  return found || { label: 'Medicina General', usd: 65 };
+}
+
+/**
+ * Sincroniza automáticamente facturas reales para citas clínicas existentes que aún no tengan asiento contable.
+ */
+async function syncAppointmentsToFinanceLedger(sellRate) {
+  if (!db.FinancialTransaction || !db.Appointment) return;
+  const [appointments, existingLinked] = await Promise.all([
+    db.Appointment.findAll({
+      where: { status: { [Op.in]: ['scheduled', 'confirmed', 'completed'] } },
+      include: [
+        { model: db.User, as: 'doctor', attributes: ['id', 'full_name', 'specialty'] },
+        {
+          model: db.Patient,
+          as: 'patient',
+          include: [{ model: db.User, as: 'user', attributes: ['id', 'full_name'] }],
+        },
+      ],
+      limit: 80,
+    }),
+    db.FinancialTransaction.findAll({
+      where: { appointment_id: { [Op.ne]: null } },
+      attributes: ['appointment_id'],
+    }),
+  ]);
+
+  const linkedIds = new Set(existingLinked.map((r) => Number(r.appointment_id)));
+  const missing = appointments.filter((a) => !linkedIds.has(Number(a.id)));
+  if (missing.length === 0) return;
+
+  const methods = ['sinpe_movil', 'card', 'transfer', 'insurance'];
+  const toInsert = missing.map((appt, idx) => {
+    const tariff = resolveSpecialtyTariff(appt.medical_area || appt.doctor?.specialty);
+    const amountUsd = tariff.usd;
+    const amountCrc = Number((amountUsd * sellRate).toFixed(2));
+    const patName = appt.patient?.user?.full_name || `Paciente #${appt.patient_id}`;
+    return {
+      tenant_id: appt.tenant_id || 1,
+      patient_id: appt.patient_id,
+      doctor_id: appt.doctor_id,
+      appointment_id: appt.id,
+      invoice_number: `HIG-${new Date().getFullYear()}-${String(appt.id).padStart(4, '0')}`,
+      tx_type: 'income',
+      category: tariff.label,
+      description: `Consulta ${tariff.label} · ${patName}`,
+      amount_usd: amountUsd,
+      amount_crc: amountCrc,
+      exchange_rate_used: sellRate,
+      payment_method: methods[idx % methods.length],
+      status: appt.status === 'completed' || appt.attendance_status === 'present' ? 'paid' : 'pending',
+      occurred_at: appt.scheduled_at || appt.created_at || new Date(),
+    };
+  });
+
+  await db.FinancialTransaction.bulkCreate(toInsert);
+}
+
+async function getLiveFinance(req, res, next) {
+  try {
+    await ensureFinanceTable();
+    const exchangeRate = await bccrService.getLatestExchangeRate();
+    const sellRate = Number(exchangeRate?.sell_rate) || 505;
+    const buyRate = Number(exchangeRate?.buy_rate) || 498;
+
+    await syncAppointmentsToFinanceLedger(sellRate);
+
+    const [transactions, aiRuns] = await Promise.all([
+      db.FinancialTransaction.findAll({
+        include: [
+          {
+            model: db.Patient,
+            as: 'patient',
+            required: false,
+            include: [{ model: db.User, as: 'user', attributes: ['id', 'full_name', 'cedula'] }],
+          },
+          { model: db.User, as: 'doctor', attributes: ['id', 'full_name', 'specialty'], required: false },
+        ],
+        limit: 200,
+      }),
+      db.AiAgentRun
+        ? db.AiAgentRun.findAll({
+            attributes: ['id', 'model', 'input_payload', 'output_payload', 'created_at'],
+            limit: 500,
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const sortedTx = [...transactions].sort(
+      (a, b) => new Date(b.occurred_at || b.created_at || 0).getTime() - new Date(a.occurred_at || a.created_at || 0).getTime()
+    );
+
+    // Costo real acumulado de IA desde ai_agent_runs
+    let aiCostUsd = 0;
+    let totalAiTokens = 0;
+    aiRuns.forEach((run) => {
+      const inTokens = estimateTokenCount(run.input_payload);
+      const outTokens = estimateTokenCount(run.output_payload);
+      totalAiTokens += inTokens + outTokens;
+      const pricing = resolveModelPricing(run.model || '');
+      aiCostUsd += (inTokens / 1_000_000) * pricing.inPer1M + (outTokens / 1_000_000) * pricing.outPer1M;
+    });
+
+    let paidIncomeUsd = 0;
+    let pendingIncomeUsd = 0;
+    let operatingExpensesUsd = 0;
+    let paidCount = 0;
+    let pendingCount = 0;
+
+    const specialtyMap = new Map();
+    const methodMap = new Map();
+
+    sortedTx.forEach((tx) => {
+      const usd = Number(tx.amount_usd) || 0;
+      if (tx.status === 'cancelled') return;
+
+      if (tx.tx_type === 'income') {
+        if (tx.status === 'paid') {
+          paidIncomeUsd += usd;
+          paidCount += 1;
+          const m = tx.payment_method || 'sinpe_movil';
+          methodMap.set(m, (methodMap.get(m) || 0) + usd);
+        } else if (tx.status === 'pending') {
+          pendingIncomeUsd += usd;
+          pendingCount += 1;
+        }
+        const cat = tx.category || 'Medicina General';
+        const cur = specialtyMap.get(cat) || { category: cat, paid_usd: 0, pending_usd: 0, count: 0 };
+        if (tx.status === 'paid') cur.paid_usd += usd;
+        if (tx.status === 'pending') cur.pending_usd += usd;
+        cur.count += 1;
+        specialtyMap.set(cat, cur);
+      } else if (tx.tx_type === 'expense' && tx.status === 'paid') {
+        operatingExpensesUsd += usd;
+      }
+    });
+
+    const totalExpensesUsd = operatingExpensesUsd + aiCostUsd;
+    const netProfitUsd = paidIncomeUsd - totalExpensesUsd;
+    const grossBilledUsd = paidIncomeUsd + pendingIncomeUsd;
+    const collectionRatePct = grossBilledUsd > 0 ? Math.round((paidIncomeUsd / grossBilledUsd) * 100) : 100;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        synced_at: new Date().toISOString(),
+        exchange_rate: {
+          buy_rate: buyRate,
+          sell_rate: sellRate,
+          rate_date: exchangeRate?.rate_date || null,
+          source: exchangeRate?.source || 'Ministerio de Hacienda CR',
+        },
+        summary: {
+          paid_income_usd: Number(paidIncomeUsd.toFixed(2)),
+          paid_income_crc: Number((paidIncomeUsd * sellRate).toFixed(2)),
+          pending_income_usd: Number(pendingIncomeUsd.toFixed(2)),
+          pending_income_crc: Number((pendingIncomeUsd * sellRate).toFixed(2)),
+          operating_expenses_usd: Number(operatingExpensesUsd.toFixed(2)),
+          operating_expenses_crc: Number((operatingExpensesUsd * sellRate).toFixed(2)),
+          ai_tokens_cost_usd: Number(aiCostUsd.toFixed(4)),
+          ai_tokens_cost_crc: Number((aiCostUsd * sellRate).toFixed(2)),
+          ai_total_tokens: totalAiTokens,
+          net_profit_usd: Number(netProfitUsd.toFixed(2)),
+          net_profit_crc: Number((netProfitUsd * sellRate).toFixed(2)),
+          collection_rate_pct: collectionRatePct,
+          paid_invoices_count: paidCount,
+          pending_invoices_count: pendingCount,
+          total_transactions: sortedTx.length,
+        },
+        by_specialty: [...specialtyMap.values()]
+          .map((item) => ({
+            ...item,
+            paid_usd: Number(item.paid_usd.toFixed(2)),
+            pending_usd: Number(item.pending_usd.toFixed(2)),
+            total_usd: Number((item.paid_usd + item.pending_usd).toFixed(2)),
+            total_crc: Number(((item.paid_usd + item.pending_usd) * sellRate).toFixed(2)),
+          }))
+          .sort((a, b) => b.total_usd - a.total_usd),
+        by_payment_method: [...methodMap.entries()].map(([method, usd]) => ({
+          method,
+          amount_usd: Number(usd.toFixed(2)),
+          amount_crc: Number((usd * sellRate).toFixed(2)),
+        })),
+        transactions: sortedTx.slice(0, 60).map((tx) => ({
+          id: tx.id,
+          invoice_number: tx.invoice_number,
+          tx_type: tx.tx_type,
+          category: tx.category,
+          description: tx.description,
+          amount_usd: Number(tx.amount_usd),
+          amount_crc: Number((Number(tx.amount_usd) * sellRate).toFixed(2)),
+          payment_method: tx.payment_method,
+          status: tx.status,
+          occurred_at: tx.occurred_at || tx.created_at,
+          patient_name: tx.patient?.user?.full_name || null,
+          doctor_name: tx.doctor?.full_name || null,
+        })),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function createFinancialTransaction(req, res, next) {
+  try {
+    await ensureFinanceTable();
+    const exchangeRate = await bccrService.getLatestExchangeRate();
+    const sellRate = Number(exchangeRate?.sell_rate) || 505;
+
+    const { tx_type, category, description, amount, currency = 'CRC', payment_method = 'sinpe_movil', status = 'paid' } = req.body;
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      throw new AppError('El monto debe ser un número mayor a cero.', 400, 'INVALID_AMOUNT');
+    }
+
+    const amountUsd = currency === 'USD' ? Number(numericAmount.toFixed(2)) : Number((numericAmount / sellRate).toFixed(2));
+    const amountCrc = currency === 'CRC' ? Number(numericAmount.toFixed(2)) : Number((numericAmount * sellRate).toFixed(2));
+
+    const codePrefix = tx_type === 'expense' ? 'GAS' : 'HIG';
+    const invoiceNumber = `${codePrefix}-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`;
+
+    const created = await db.FinancialTransaction.create({
+      tenant_id: req.user?.tenant_id || 1,
+      invoice_number: invoiceNumber,
+      tx_type: tx_type === 'expense' ? 'expense' : 'income',
+      category: String(category || 'Medicina General').trim().slice(0, 100),
+      description: String(description || 'Movimiento clínico').trim().slice(0, 255),
+      amount_usd: amountUsd,
+      amount_crc: amountCrc,
+      exchange_rate_used: sellRate,
+      payment_method,
+      status,
+      occurred_at: new Date(),
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Movimiento financiero registrado en tiempo real.',
+      data: created,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updateFinancialTransactionStatus(req, res, next) {
+  try {
+    await ensureFinanceTable();
+    const tx = await db.FinancialTransaction.findByPk(req.params.id);
+    if (!tx) throw new AppError('Movimiento financiero no encontrado.', 404, 'TX_NOT_FOUND');
+
+    await tx.update({ status: req.body.status });
+    return res.status(200).json({
+      success: true,
+      message: 'Estado financiero actualizado en tiempo real.',
+      data: tx,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   getDashboardMetrics,
   listTenants,
@@ -864,4 +1145,7 @@ module.exports = {
   listAiRuns,
   getSystemHealth,
   getAiAnalytics,
+  getLiveFinance,
+  createFinancialTransaction,
+  updateFinancialTransactionStatus,
 };

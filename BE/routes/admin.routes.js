@@ -133,8 +133,30 @@ router.post(
 );
 router.patch('/api-keys/:id/revoke', validateIdParam('id'), adminController.revokeApiKey);
 
-// Indicadores BCCR
+// Indicadores BCCR / Hacienda CR y Finanzas en Tiempo Real
 router.get('/bccr/exchange-rate', adminController.getBccrExchangeRate);
 router.get('/bccr/history', adminController.getBccrHistory);
+router.get('/finance/live', adminController.getLiveFinance);
+router.post(
+  '/finance/transactions',
+  validateBody({
+    tx_type: { required: true, type: 'string', enum: ['income', 'expense'] },
+    category: { required: true, type: 'string', minLength: 2, maxLength: 100 },
+    description: { required: true, type: 'string', minLength: 3, maxLength: 255 },
+    amount: { required: true, type: 'number' },
+    currency: { required: false, type: 'string', enum: ['CRC', 'USD'] },
+    payment_method: { required: false, type: 'string', enum: ['sinpe_movil', 'card', 'transfer', 'cash', 'insurance'] },
+    status: { required: false, type: 'string', enum: ['paid', 'pending', 'cancelled'] },
+  }),
+  adminController.createFinancialTransaction
+);
+router.patch(
+  '/finance/transactions/:id/status',
+  validateIdParam('id'),
+  validateBody({
+    status: { required: true, type: 'string', enum: ['paid', 'pending', 'cancelled'] },
+  }),
+  adminController.updateFinancialTransactionStatus
+);
 
 module.exports = router;

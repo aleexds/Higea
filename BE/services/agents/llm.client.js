@@ -59,13 +59,82 @@ async function callLLM({
   const defaultModels = {
     deepseek: 'deepseek-chat',
     openai: 'gpt-4o-mini',
+    groq: 'llama-3.3-70b-versatile',
     gemini: 'gemini-2.0-flash',
   };
   const model = process.env.AI_MODEL || defaultModels[provider] || 'deepseek-chat';
-  const apiKey = process.env.AI_API_KEY;
+  const apiKey =
+    process.env.AI_API_KEY ||
+    (provider === 'deepseek' ? process.env.DEEPSEEK_API_KEY : null) ||
+    (provider === 'groq' ? process.env.GROQ_API_KEY : null) ||
+    (provider === 'gemini' ? process.env.GEMINI_API_KEY : null) ||
+    (provider === 'openai' ? process.env.OPENAI_API_KEY : null);
   const timeoutMs = Number(customTimeoutMs || process.env.AI_TIMEOUT_MS) || 20000;
 
+  // Helper para intentar respaldo automático en Groq (gratis y ultrarrápido) o Gemini si el proveedor principal falla
+  const trySecondaryProviders = async () => {
+    const groqKey = process.env.GROQ_API_KEY;
+    if (groqKey && provider !== 'groq') {
+      try {
+        const groqModel = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+        const gBody = {
+          model: groqModel,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature,
+        };
+        if (maxTokens) gBody.max_tokens = maxTokens;
+        if (responseJson) gBody.response_format = { type: 'json_object' };
+        const gResp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: JSON.stringify(gBody),
+        });
+        if (gResp.ok) {
+          const gData = await gResp.json();
+          const gText = gData.choices?.[0]?.message?.content || '';
+          if (gText) return { provider: 'groq', model: groqModel, content: { text: gText }, usedFallback: false };
+        }
+      } catch (e) {
+        console.error('[Higea LLM] Respaldo Groq falló:', e.message);
+      }
+    }
+
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (geminiKey && provider !== 'gemini') {
+      try {
+        const gemModel = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+        const gemUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gemModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+        const gemResp = await fetch(gemUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature, ...(responseJson ? { responseMimeType: 'application/json' } : {}) },
+          }),
+        });
+        if (gemResp.ok) {
+          const gemData = await gemResp.json();
+          const gemText = gemData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          if (gemText) return { provider: 'gemini', model: gemModel, content: { text: gemText }, usedFallback: false };
+        }
+      } catch (e) {
+        console.error('[Higea LLM] Respaldo Gemini falló:', e.message);
+      }
+    }
+    return null;
+  };
+
   if (!apiKey || provider === 'mock') {
+    const secondary = await trySecondaryProviders();
+    if (secondary) return secondary;
+
     const fallback =
       typeof fallbackBuilder === 'function'
         ? fallbackBuilder()
@@ -90,14 +159,16 @@ async function callLLM({
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    if (provider === 'deepseek' || provider === 'openai') {
+    if (provider === 'deepseek' || provider === 'openai' || provider === 'groq') {
       const endpoint =
         process.env.AI_BASE_URL ||
         (provider === 'deepseek'
           ? 'https://api.deepseek.com/chat/completions'
-          : 'https://api.openai.com/v1/chat/completions');
+          : provider === 'groq'
+            ? 'https://api.groq.com/openai/v1/chat/completions'
+            : 'https://api.openai.com/v1/chat/completions');
 
-      // OpenAI soporta mensajes multimodales con image_url; DeepSeek chat recibe texto estructurado
+      // OpenAI soporta mensajes multimodales con image_url; DeepSeek/Groq reciben texto estructurado
       const userContent =
         provider === 'openai' && validImages.length > 0
           ? [
@@ -120,7 +191,7 @@ async function callLLM({
       if (maxTokens) {
         body.max_tokens = maxTokens;
       }
-      if (responseJson && (provider === 'openai' || provider === 'deepseek')) {
+      if (responseJson && (provider === 'openai' || provider === 'deepseek' || provider === 'groq')) {
         body.response_format = { type: 'json_object' };
       }
 
@@ -135,6 +206,8 @@ async function callLLM({
       });
 
       if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        console.error(`[Higea LLM] ${provider.toUpperCase()} HTTP ${resp.status}:`, errBody.slice(0, 300));
         throw new Error(`${provider.toUpperCase()} HTTP ${resp.status}`);
       }
       const data = await resp.json();
@@ -171,12 +244,18 @@ async function callLLM({
     });
 
     if (!resp.ok) {
+      const errBody = await resp.text().catch(() => '');
+      console.error(`[Higea LLM] GEMINI HTTP ${resp.status}:`, errBody.slice(0, 300));
       throw new Error(`Gemini HTTP ${resp.status}`);
     }
     const data = await resp.json();
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     return { provider, model, content: { text }, usedFallback: false };
   } catch (err) {
+    console.error('[Higea LLM] Error en proveedor principal:', provider, err.message);
+    const secondary = await trySecondaryProviders();
+    if (secondary) return secondary;
+
     if (typeof fallbackBuilder === 'function') {
       return {
         provider: `${provider}-fallback`,

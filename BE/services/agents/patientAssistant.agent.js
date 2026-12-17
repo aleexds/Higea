@@ -46,6 +46,31 @@ function isForbiddenRoleQuery(message = '') {
 }
 
 /**
+ * Guardrail clínico-legal estricto: Teles NUNCA puede recetar ni recomendar medicamentos
+ * (ni siquiera de venta libre). Permite consultar recetas YA firmadas por un médico en el expediente.
+ */
+function isMedicationPrescriptionRequest(message = '') {
+  const txt = normalizeSearchText(message);
+  if (!txt) return false;
+
+  // Permitir consultas sobre medicamentos que su médico YA le recetó en el expediente
+  const asksOwnExistingRx =
+    /\b(mis\s+medicamentos|mis\s+recetas|que\s+medicamentos\s+tengo|que\s+me\s+receto|recetas?\s+activas?|recetas?\s+asignadas?|horario\s+de\s+mis\s+medicamentos)\b/.test(
+      txt
+    );
+  if (asksOwnExistingRx) return false;
+
+  const patterns = [
+    /\b(que\s+(me\s+)?(puedo|debo|deberia)\s+tomar|que\s+tomo\s+para|que\s+pastilla|que\s+medicamento\s+(tomo|me\s+tomo|recomiendas|me\s+sirve|compro)|que\s+medicina\s+(tomo|me\s+tomo|recomiendas|compro))\b/,
+    /\b(recetame|prescribeme|dame\s+una\s+receta|recomiendame\s+(un\s+|una\s+|algun\s+)?(medicamento|pastilla|medicina|jarabe|antibiotico|analgesico|antiinflamatorio|crema|pomada))\b/,
+    /\b(puedo\s+tomar\s+(paracetamol|acetaminofen|ibuprofeno|aspirina|naproxeno|diclofenaco|amoxicilina|azitromicina|omeprazol|loratadina|cetirizina|dexketoprofeno|metamizol|dipirona|ketorolaco|tramadol|clonazepam|diazepam|losartan|metformina))\b/,
+    /\b(dosis\s+de\s+|cuantas\s+pastillas\s+de\s+|cada\s+cuantas\s+horas\s+(tomo|tomar)\s+(paracetamol|acetaminofen|ibuprofeno|amoxicilina|naproxeno|diclofenaco))\b/,
+  ];
+
+  return patterns.some((rx) => rx.test(txt));
+}
+
+/**
  * Guardrail de dominio estrictamente médico: rechaza temas no relacionados con medicina o salud.
  */
 function isClearlyNonMedicalQuery(message = '') {
@@ -324,6 +349,24 @@ async function runPatientAssistant({ user, message, channel = 'text', history = 
         };
       }
 
+      // 1c. Bloqueo clínico-legal estricto: Teles NUNCA receta ni recomienda medicamentos (ni venta libre)
+      if (isMedicationPrescriptionRequest(cleanMessage)) {
+        const noRxReply =
+          'Por seguridad médica y normativa profesional en Costa Rica, no estoy autorizado a recetar ni recomendar ningún medicamento ni dosis, ni siquiera de venta libre. Solo un médico licenciado puede indicarte qué tomar después de evaluarte. Mientras tanto puedes descansar, mantenerte hidratado y vigilar signos de alarma como fiebre alta, dolor intenso o mareos. Si deseas, puedo leer las recetas que tu médico ya firmó en tu expediente o ayudarte a solicitar una cita con tu especialista asignado.';
+        return {
+          blocked: true,
+          blockReason: 'Bloqueo clínico-legal: prohibición de recetar o recomendar medicamentos por IA.',
+          provider: 'higea-no-rx-guardrail',
+          model: 'guardrail-v3',
+          output: {
+            channel,
+            blocked_role_scope: true,
+            reply: noRxReply,
+            voice_friendly_text: noRxReply,
+          },
+        };
+      }
+
       // 2. Bloqueo de reportes pendientes no firmados
       const asksPending =
         (lowerMsg.includes('pendiente') || lowerMsg.includes('sin aprobar') || lowerMsg.includes('borrador')) &&
@@ -522,15 +565,34 @@ async function runPatientAssistant({ user, message, channel = 'text', history = 
             ? `Actualmente estás asignado en las siguientes áreas médicas: ${activeAreas.join(', ')}.`
             : 'Actualmente no estás asignado a ninguna área médica todavía. Quedarás asignado únicamente cuando un especialista te incorpore o cuando agendes una cita en el área que elijas.';
         }
-        if (lowerMsg.includes('cita') || lowerMsg.includes('agenda')) {
-          const next = appointments.find((a) => a.fecha_iso >= todayIso) || appointments[0];
-          return next
-            ? `Tienes ${appointments.length} citas registradas. La próxima es de ${next.area} con ${next.especialista} el ${next.fecha_legible}, en modalidad ${next.modalidad}.`
-            : 'Por el momento no tienes citas programadas en tu agenda.';
+        if (lowerMsg.includes('cita') || lowerMsg.includes('agenda') || lowerMsg.includes('siguientes')) {
+          const upcoming = appointments.filter((a) => a.fecha_iso >= todayIso);
+          const listToShow = upcoming.length > 0 ? upcoming : appointments;
+          if (!listToShow.length) {
+            return 'Por el momento no tienes citas programadas en tu agenda.';
+          }
+          const summary = listToShow
+            .slice(0, 5)
+            .map((a) => `${a.area} con ${a.especialista} el ${a.fecha_legible} (${a.modalidad})`)
+            .join('. Luego tienes ');
+          return `Tienes ${listToShow.length} citas registradas. ${summary}.`;
         }
-        if (lowerMsg.includes('medicamento') || lowerMsg.includes('receta') || lowerMsg.includes('tomar') || lowerMsg.includes('pastilla')) {
-          return activeMeds.length
-            ? `Tus medicamentos activos son ${activeMeds.map((m) => `${m.nombre}, ${m.instrucciones}`).join('. También ')}.`
+        if (lowerMsg.includes('alergia')) {
+          const alg = patient.allergies && patient.allergies !== 'ninguna conocida' ? patient.allergies : null;
+          return alg
+            ? `En tu expediente tienes registradas las siguientes alergias: ${alg}. Debes evitar estrictamente cualquier medicamento relacionado con esas sustancias y confirmarlo siempre con tu médico antes de tomar un fármaco nuevo.`
+            : 'En tu expediente no tienes alergias registradas actualmente. Aun así, evita automedicarte y consulta con tu médico ante cualquier síntoma.';
+        }
+        if (lowerMsg.includes('dolor de cabeza') || lowerMsg.includes('cefalea') || lowerMsg.includes('fiebre')) {
+          return 'Por seguridad médica no puedo recomendar ni recetar medicamentos. Como medidas generales no farmacológicas puedes descansar en un lugar tranquilo, mantenerte hidratado y vigilar signos de alarma como fiebre alta, rigidez de cuello, visión borrosa o dolor muy intenso. Si el malestar continúa, te recomiendo solicitar una cita con tu médico asignado.';
+        }
+        if (lowerMsg.includes('medicamento') || lowerMsg.includes('receta')) {
+          const allRx = [
+            ...activeMeds.map((m) => `${m.nombre}, ${m.instrucciones}`),
+            ...gmRx.map((r) => `${r.nombre}${r.frecuencia ? `, ${r.frecuencia}` : ''}`),
+          ];
+          return allRx.length
+            ? `Tus medicamentos activos son ${allRx.join('. También ')}.`
             : 'Por ahora no tienes medicamentos activos registrados en tu expediente.';
         }
         if (lowerMsg.includes('ejercicio') || lowerMsg.includes('fisio') || lowerMsg.includes('rehab')) {
@@ -563,7 +625,7 @@ PERSONALIDAD, MEMORIA Y FLUIDEZ HUMANA:
 
 CAPACIDADES MÉDICAS, AGENDA REAL Y ORIENTACIÓN CLÍNICA:
 - Si el paciente solo saluda o agradece, respóndele de manera breve y amable sin mencionar citas ni datos que no pidió.
-- Puedes orientar sobre síntomas comunes y dudas médicas reales (por ejemplo qué tomar para un dolor de cabeza, fiebre leve, malestar estomacal, dolor muscular o cuidado dental), revisando siempre sus alergias, condiciones crónicas y medicación activa cuando estén presentes para sugerir opciones seguras y signos de alarma.
+- PROHIBICIÓN ABSOLUTA DE RECETAR O RECOMENDAR MEDICAMENTOS: Por responsabilidad legal y normativa del Colegio de Médicos de Costa Rica, NUNCA recetes, sugieras ni menciones nombres de medicamentos ni dosis para tratar síntomas (ni siquiera analgésicos de venta libre como paracetamol o ibuprofeno). Ante cualquier pregunta sobre qué tomar, explica amablemente que solo un médico licenciado puede recetar, ofrece únicamente medidas generales no farmacológicas (reposo, hidratación, observación) y signos de alarma, y ofrece leer recetas YA firmadas en su expediente o solicitar cita con su especialista asignado.
 - Cuando pregunte por citas, medicamentos, planes, áreas médicas asignadas o reportes aprobados, responde con exactitud usando ÚNICAMENTE los datos reales del expediente provisto.
 - REGLA ESTRICTA DE ÁREAS MÉDICAS: Si "paciente.areas_activas" está vacío ([]), NUNCA inventes ni asumas que el paciente está en ninguna área médica (ni medicina general, ni nutrición, ni odontología). Dile claramente que todavía no está asignado a ninguna área médica y que solo se asigna cuando un médico lo agrega o cuando él decide agendar una cita en un área.
 - SOLICITUD REAL DE CITAS EN BASE DE DATOS (SOLO EN ÁREAS REGISTRADAS):

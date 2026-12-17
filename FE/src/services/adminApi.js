@@ -70,6 +70,17 @@ export const adminApi = {
   getAiRuns: (limit = 40) => apiRequest(`/admin/ai-runs?limit=${limit}`),
   getAiAnalytics: () => apiRequest('/admin/ai-analytics'),
   getSystemHealth: () => apiRequest('/admin/system-health'),
+  getLiveFinance: () => apiRequest('/admin/finance/live'),
+  createFinancialTransaction: (payload) =>
+    apiRequest('/admin/finance/transactions', {
+      method: 'POST',
+      body: payload,
+    }),
+  updateFinancialTransactionStatus: (id, status) =>
+    apiRequest(`/admin/finance/transactions/${id}/status`, {
+      method: 'PATCH',
+      body: { status },
+    }),
   runMetricsAnalyst: (focus = 'executive_summary') =>
     apiRequest('/agents/metrics-analyst', {
       method: 'POST',

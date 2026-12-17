@@ -1110,7 +1110,7 @@ export default function PatientMobileAssistant({ user, onDataMutated }) {
         >
           <div style={{ display: 'flex', gap: '0.36rem', overflowX: 'auto', scrollbarWidth: 'none', paddingBottom: '0.1rem' }}>
             {[
-              'Que puedo tomar para un dolor de cabeza leve?',
+              '¿Qué signos de alarma debo vigilar si tengo fiebre?',
               'Tengo alguna cita para manana?',
               'Cuales son mis medicamentos activos?',
               'Resumen de mis reportes firmados',

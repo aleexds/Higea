@@ -16,11 +16,11 @@ if (config.use_env_variable) {
   sequelize = new Sequelize(config.database, config.username, config.password, config);
 }
 
-// Aumentar sort_buffer_size por sesión en MySQL (16 MB) para evitar ER_OUT_OF_SORTMEMORY al ordenar tablas con JSON/imágenes
+// Aumentar sort_buffer_size por sesión en MySQL (32 MB) para evitar ER_OUT_OF_SORTMEMORY al ordenar tablas con JSON/imágenes
 sequelize.addHook('afterConnect', (connection) => {
   if (!connection || typeof connection.query !== 'function') return;
   return new Promise((resolve) => {
-    connection.query('SET SESSION sort_buffer_size = 16777216', () => resolve());
+    connection.query('SET SESSION sort_buffer_size = 33554432', () => resolve());
   });
 });
 
