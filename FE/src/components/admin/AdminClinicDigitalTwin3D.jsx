@@ -6,14 +6,38 @@ import {
   AlertTriangle,
   Building2,
   Calendar,
+  Camera,
+  CheckCircle2,
   Cpu,
+  Crosshair,
+  DollarSign,
   Eye,
   Flame,
+  Layers,
   Maximize2,
   RotateCw,
+  ShieldCheck,
+  Sparkles,
   Stethoscope,
+  Thermometer,
   Users,
+  Wrench,
 } from 'lucide-react';
+
+const ROOM_IOT_SPECS = {
+  general: { temp: '21.4 °C', humidity: '47%', air: 'HEPA · 99.9%', equipment: 'Monitor Multiparámetro + ECG' },
+  dental: { temp: '20.8 °C', humidity: '44%', air: 'Succión HEPA + UV-C', equipment: 'Escáner Intraoral 3D + Sillón' },
+  imaging: { temp: '19.5 °C', humidity: '42%', air: 'Blindaje Plomado + Aire Frío', equipment: 'TAC / Rayos X Digital + Ultrasonido' },
+  physio: { temp: '22.2 °C', humidity: '50%', air: 'Renovación 12x/h', equipment: 'Captura Movimiento IA + Rehab' },
+  nutrition: { temp: '21.8 °C', humidity: '48%', air: 'Ventilación Clínica', equipment: 'Bioimpedancia 3D + Antropometría' },
+  ai_hub: { temp: '18.9 °C', humidity: '40%', air: 'Rack Refrigerado', equipment: 'Núcleo Higea IA + API Hacienda CR' },
+};
+
+const ROOM_STATUS_META = {
+  operational: { label: 'Operativa', color: '#059669', bg: 'rgba(16, 185, 129, 0.14)', hex: 0x10b981 },
+  sanitizing: { label: 'Sanitización UV-C', color: '#7C3AED', bg: 'rgba(124, 58, 237, 0.14)', hex: 0x8b5cf6 },
+  maintenance: { label: 'Mantenimiento', color: '#D97706', bg: 'rgba(245, 158, 11, 0.16)', hex: 0xf59e0b },
+};
 
 const WINGS_CONFIG = [
   {
@@ -195,15 +219,36 @@ export default function AdminClinicDigitalTwin3D({
   const mountRef = useRef(null);
   const cameraRef = useRef(null);
   const controlsRef = useRef(null);
+  const rendererRef = useRef(null);
+  const cameraGoalRef = useRef(null);
+  const targetGoalRef = useRef(null);
   const autoRotateRef = useRef(true);
   const heatmapRef = useRef(false);
+  const xrayRef = useRef(false);
+  const selectedWingIdRef = useRef('ai_hub');
+  const demandBoostRef = useRef(0);
+  const roomStatusRef = useRef({});
 
   const [selectedWingId, setSelectedWingId] = useState('ai_hub');
   const [autoRotate, setAutoRotate] = useState(true);
   const [heatmapMode, setHeatmapMode] = useState(false);
+  const [xrayMode, setXrayMode] = useState(false);
+  const [demandBoostPct, setDemandBoostPct] = useState(0);
+  const [roomStatusMap, setRoomStatusMap] = useState({
+    general: 'operational',
+    dental: 'operational',
+    imaging: 'operational',
+    physio: 'operational',
+    nutrition: 'operational',
+    ai_hub: 'operational',
+  });
 
   autoRotateRef.current = autoRotate;
   heatmapRef.current = heatmapMode;
+  xrayRef.current = xrayMode;
+  selectedWingIdRef.current = selectedWingId;
+  demandBoostRef.current = demandBoostPct;
+  roomStatusRef.current = roomStatusMap;
 
   // Calcular métricas reales por consultorio desde BD
   const wingMetrics = useMemo(() => {
@@ -220,6 +265,8 @@ export default function AdminClinicDigitalTwin3D({
           doctorCount: doctors.length,
           upcomingCount: upcomingAppts.length,
           alertCount: urgentAlerts.length,
+          doctorsList: doctors.slice(0, 5),
+          upcomingList: upcomingAppts.slice(0, 3),
           loadPct: Math.min(100, Math.max(25, Math.round((upcomingAppts.length / Math.max(1, doctors.length * 3)) * 100))),
           extraLabel: `${aiRuns} ejecuciones IA`,
         };
@@ -246,6 +293,8 @@ export default function AdminClinicDigitalTwin3D({
         doctorCount: areaDoctors.length,
         upcomingCount: areaAppts.length,
         alertCount: areaAlerts.length + priorityCount,
+        doctorsList: areaDoctors,
+        upcomingList: areaAppts.slice(0, 3),
         loadPct: Math.max(10, loadPct),
         extraLabel: `${areaDoctors.length} especialista(s)`,
       };
@@ -273,7 +322,8 @@ export default function AdminClinicDigitalTwin3D({
     camera.position.set(11.5, 9.8, 12.2);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
+    rendererRef.current = renderer;
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
@@ -288,7 +338,7 @@ export default function AdminClinicDigitalTwin3D({
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
     controls.maxPolarAngle = Math.PI / 2.15;
-    controls.minDistance = 7;
+    controls.minDistance = 4.2;
     controls.maxDistance = 26;
     controls.target.set(0, 0.6, 0);
     controlsRef.current = controls;
@@ -461,14 +511,37 @@ export default function AdminClinicDigitalTwin3D({
       rafId = requestAnimationFrame(animate);
       const t = clock.getElapsedTime();
 
-      controls.autoRotate = autoRotateRef.current;
+      controls.autoRotate = autoRotateRef.current && !cameraGoalRef.current;
       controls.autoRotateSpeed = 0.65;
+
+      // Vuelo suave de cámara al enfocar una sala o preset
+      if (cameraGoalRef.current && targetGoalRef.current) {
+        camera.position.lerp(cameraGoalRef.current, 0.08);
+        controls.target.lerp(targetGoalRef.current, 0.08);
+        if (camera.position.distanceTo(cameraGoalRef.current) < 0.08) {
+          cameraGoalRef.current = null;
+          targetGoalRef.current = null;
+        }
+      }
       controls.update();
 
-      // Animar balizas, núcleo IA y modo mapa de calor
+      // Animar balizas, núcleo IA, modo Rayos-X, estado de sala y mapa de calor con simulador de pico
+      const simMultiplier = 1 + demandBoostRef.current / 100;
       Object.values(roomRefs).forEach(({ roomGroup, floorMat, glassMat, beacon, wing }) => {
-        beacon.rotation.y = t * 1.4;
+        const isSelected = selectedWingIdRef.current === wing.id;
+        const roomState = roomStatusRef.current[wing.id] || 'operational';
+        const effectiveLoad = Math.min(100, Math.round(wing.loadPct * simMultiplier));
+
+        beacon.rotation.y = t * (isSelected ? 2.6 : 1.4);
         beacon.position.y = wing.size[1] + 0.52 + Math.sin(t * 2.4 + wing.pos[0]) * 0.1;
+        const beaconScale = isSelected ? 1.28 : 1;
+        beacon.scale.set(beaconScale, beaconScale, beaconScale);
+
+        if (beacon.material) {
+          const stateHex = ROOM_STATUS_META[roomState]?.hex || wing.color;
+          beacon.material.color.setHex(roomState === 'operational' ? wing.color : stateHex);
+          beacon.material.emissive.setHex(roomState === 'operational' ? wing.color : stateHex);
+        }
 
         const aiOrb = roomGroup.getObjectByName('ai_core_orb');
         if (aiOrb) {
@@ -476,22 +549,30 @@ export default function AdminClinicDigitalTwin3D({
           aiOrb.rotation.x = t * 0.45;
         }
 
-        if (heatmapRef.current) {
+        glassMat.wireframe = Boolean(xrayRef.current);
+
+        if (roomState !== 'operational') {
+          const stateHex = ROOM_STATUS_META[roomState]?.hex || 0xf59e0b;
+          floorMat.emissive.setHex(stateHex);
+          floorMat.emissiveIntensity = 0.42;
+          glassMat.opacity = xrayRef.current ? 0.55 : 0.22;
+        } else if (heatmapRef.current || demandBoostRef.current > 0) {
           const heatColor =
-            wing.loadPct >= 70 ? 0xef4444 : wing.loadPct >= 40 ? 0xf59e0b : 0x10b981;
+            effectiveLoad >= 75 ? 0xef4444 : effectiveLoad >= 45 ? 0xf59e0b : 0x10b981;
           floorMat.emissive.setHex(heatColor);
-          floorMat.emissiveIntensity = 0.55;
-          glassMat.opacity = 0.24;
+          floorMat.emissiveIntensity = isSelected ? 0.68 : 0.5;
+          glassMat.opacity = xrayRef.current ? 0.55 : 0.24;
         } else {
           floorMat.emissive.setHex(wing.color);
-          floorMat.emissiveIntensity = 0.14;
-          glassMat.opacity = 0.18;
+          floorMat.emissiveIntensity = isSelected ? 0.42 : 0.14;
+          glassMat.opacity = xrayRef.current ? 0.55 : 0.18;
         }
       });
 
-      // Animar pulsos de datos fluyendo hacia el Núcleo IA
+      // Animar pulsos de datos fluyendo hacia el Núcleo IA (aceleran con demanda pico)
+      const pulseSpeed = 0.42 * (1 + demandBoostRef.current / 140);
       pulseOrbs.forEach((p) => {
-        const prog = (t * 0.42 + p.phase) % 1;
+        const prog = (t * pulseSpeed + p.phase) % 1;
         p.mesh.position.lerpVectors(p.start, p.end, prog);
       });
 
@@ -509,18 +590,43 @@ export default function AdminClinicDigitalTwin3D({
   }, [wingMetrics]);
 
   const setCameraPreset = (preset) => {
-    const cam = cameraRef.current;
-    const ctrl = controlsRef.current;
-    if (!cam || !ctrl) return;
     if (preset === 'top') {
-      cam.position.set(0, 17.5, 0.01);
-      ctrl.target.set(0, 0, 0);
+      cameraGoalRef.current = new THREE.Vector3(0, 17.5, 0.01);
+      targetGoalRef.current = new THREE.Vector3(0, 0, 0);
     } else if (preset === 'iso') {
-      cam.position.set(11.5, 9.8, 12.2);
-      ctrl.target.set(0, 0.6, 0);
+      cameraGoalRef.current = new THREE.Vector3(11.5, 9.8, 12.2);
+      targetGoalRef.current = new THREE.Vector3(0, 0.6, 0);
     }
-    ctrl.update();
   };
+
+  const focusSelectedWing = (wingObj = selectedWing) => {
+    if (!wingObj) return;
+    setAutoRotate(false);
+    const [wx, , wz] = wingObj.pos;
+    cameraGoalRef.current = new THREE.Vector3(wx + 3.6, 4.4, wz + 4.4);
+    targetGoalRef.current = new THREE.Vector3(wx, 0.75, wz);
+  };
+
+  const handleCaptureSnapshot = () => {
+    const renderer = rendererRef.current;
+    if (!renderer?.domElement) return;
+    try {
+      const dataUrl = renderer.domElement.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `higea-gemelo-3d-${selectedWing.id}-${new Date().toISOString().slice(0, 10)}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch {
+      // ignore
+    }
+  };
+
+  const selectedRoomStatus = roomStatusMap[selectedWing.id] || 'operational';
+  const selectedStatusMeta = ROOM_STATUS_META[selectedRoomStatus] || ROOM_STATUS_META.operational;
+  const selectedIot = ROOM_IOT_SPECS[selectedWing.id] || ROOM_IOT_SPECS.general;
+  const effectiveSelectedLoad = Math.min(100, Math.round(selectedWing.loadPct * (1 + demandBoostPct / 100)));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
@@ -555,7 +661,15 @@ export default function AdminClinicDigitalTwin3D({
           })}
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.42rem' }}>
+          <button
+            type="button"
+            onClick={() => focusSelectedWing(selectedWing)}
+            className="btn-primary"
+            style={{ padding: '0.42rem 0.78rem', fontSize: '0.75rem' }}
+          >
+            <Crosshair size={14} /> Enfocar Sala
+          </button>
           <button
             type="button"
             onClick={() => setHeatmapMode((v) => !v)}
@@ -568,32 +682,93 @@ export default function AdminClinicDigitalTwin3D({
               borderColor: heatmapMode ? 'rgba(245, 158, 11, 0.4)' : undefined,
             }}
           >
-            <Flame size={14} /> {heatmapMode ? 'Mapa de Calor: ON' : 'Mapa de Calor'}
+            <Flame size={14} /> {heatmapMode ? 'Mapa Calor: ON' : 'Mapa Calor'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setXrayMode((v) => !v)}
+            className="btn-ghost-light"
+            style={{
+              padding: '0.42rem 0.78rem',
+              fontSize: '0.75rem',
+              backgroundColor: xrayMode ? '#E0F2FE' : undefined,
+              color: xrayMode ? '#0369A1' : undefined,
+              borderColor: xrayMode ? 'rgba(2, 132, 199, 0.4)' : undefined,
+            }}
+          >
+            <Layers size={14} /> {xrayMode ? 'Rayos-X: ON' : 'Planos / Rayos-X'}
           </button>
           <button
             type="button"
             onClick={() => setAutoRotate((v) => !v)}
             className="btn-ghost-light"
-            style={{ padding: '0.42rem 0.78rem', fontSize: '0.75rem' }}
+            style={{ padding: '0.42rem 0.74rem', fontSize: '0.75rem' }}
           >
-            <RotateCw size={14} /> {autoRotate ? 'Pausar giro' : 'Rotación auto'}
+            <RotateCw size={14} /> {autoRotate ? 'Pausar' : 'Girar'}
           </button>
           <button
             type="button"
             onClick={() => setCameraPreset('iso')}
             className="btn-ghost-light"
-            style={{ padding: '0.42rem 0.72rem', fontSize: '0.75rem' }}
+            style={{ padding: '0.42rem 0.7rem', fontSize: '0.75rem' }}
           >
-            <Eye size={14} /> Isométrica
+            <Eye size={14} /> Global
           </button>
           <button
             type="button"
             onClick={() => setCameraPreset('top')}
             className="btn-ghost-light"
-            style={{ padding: '0.42rem 0.72rem', fontSize: '0.75rem' }}
+            style={{ padding: '0.42rem 0.7rem', fontSize: '0.75rem' }}
           >
             <Maximize2 size={14} /> Planta
           </button>
+          <button
+            type="button"
+            onClick={handleCaptureSnapshot}
+            className="btn-ghost-light"
+            style={{ padding: '0.42rem 0.74rem', fontSize: '0.75rem', color: '#0F766E' }}
+          >
+            <Camera size={14} /> Captura HD
+          </button>
+        </div>
+
+        {/* Simulador en tiempo real de saturación / hora pico en el Gemelo 3D */}
+        <div
+          style={{
+            width: '100%',
+            paddingTop: '0.6rem',
+            borderTop: '1px solid rgba(15, 23, 42, 0.07)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.85rem',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.32rem', fontSize: '0.74rem', fontWeight: 700, color: '#0F172A' }}>
+            <Sparkles size={14} color="#0D9488" /> Simulador de Demanda Pico 3D:
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={10}
+            value={demandBoostPct}
+            onChange={(e) => setDemandBoostPct(Number(e.target.value))}
+            style={{ flex: 1, minWidth: '160px', accentColor: '#0D9488' }}
+          />
+          <span
+            className="higea-tabular"
+            style={{
+              fontSize: '0.74rem',
+              fontWeight: 800,
+              padding: '0.18rem 0.58rem',
+              borderRadius: '999px',
+              backgroundColor: demandBoostPct >= 60 ? 'rgba(239, 68, 68, 0.14)' : 'rgba(13, 148, 136, 0.12)',
+              color: demandBoostPct >= 60 ? '#B91C1C' : '#0F766E',
+            }}
+          >
+            +{demandBoostPct}% carga proyectada
+          </span>
         </div>
       </div>
 
@@ -648,23 +823,79 @@ export default function AdminClinicDigitalTwin3D({
             </div>
           </div>
 
-          {/* Barra de ocupación */}
+          {/* Barra de ocupación con simulación en vivo */}
           <div style={{ padding: '0.8rem', borderRadius: '14px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.06)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', fontWeight: 700, marginBottom: '0.38rem' }}>
-              <span style={{ color: '#475569' }}>Carga Operativa Estimada</span>
-              <span className="higea-tabular" style={{ color: selectedWing.accentHex }}>{selectedWing.loadPct}%</span>
+              <span style={{ color: '#475569' }}>
+                Carga Operativa {demandBoostPct > 0 ? `(Pico +${demandBoostPct}%)` : 'Actual'}
+              </span>
+              <span className="higea-tabular" style={{ color: effectiveSelectedLoad >= 75 ? '#DC2626' : selectedWing.accentHex }}>
+                {effectiveSelectedLoad}%
+              </span>
             </div>
             <div style={{ height: '9px', borderRadius: '999px', backgroundColor: '#E2E8F0', overflow: 'hidden' }}>
               <div
                 style={{
-                  width: `${selectedWing.loadPct}%`,
+                  width: `${effectiveSelectedLoad}%`,
                   height: '100%',
                   borderRadius: '999px',
-                  backgroundColor: selectedWing.loadPct >= 70 ? '#EF4444' : selectedWing.loadPct >= 40 ? '#F59E0B' : selectedWing.accentHex,
-                  transition: 'width 0.4s ease',
+                  backgroundColor: effectiveSelectedLoad >= 75 ? '#EF4444' : effectiveSelectedLoad >= 45 ? '#F59E0B' : selectedWing.accentHex,
+                  transition: 'width 0.35s ease',
                 }}
               />
             </div>
+          </div>
+
+          {/* Control Gerencial de Estado Operativo de la Sala (reflejado en el 3D al instante) */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.38rem' }}>
+            <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Control Operativo de Sala (En Vivo en 3D)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.35rem' }}>
+              {Object.entries(ROOM_STATUS_META).map(([key, meta]) => {
+                const active = selectedRoomStatus === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setRoomStatusMap((prev) => ({ ...prev, [selectedWing.id]: key }))}
+                    style={{
+                      border: active ? `1.5px solid ${meta.color}` : '1px solid rgba(15, 23, 42, 0.1)',
+                      backgroundColor: active ? meta.bg : '#FFFFFF',
+                      color: active ? meta.color : '#475569',
+                      borderRadius: '10px',
+                      padding: '0.38rem 0.3rem',
+                      fontSize: '0.69rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.22rem',
+                    }}
+                  >
+                    {key === 'operational' ? <CheckCircle2 size={11} /> : key === 'maintenance' ? <Wrench size={11} /> : <ShieldCheck size={11} />}
+                    {key === 'sanitizing' ? 'UV-C' : meta.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Telemetría IoT y Equipamiento Biomédico */}
+          <div style={{ padding: '0.75rem 0.85rem', borderRadius: '13px', backgroundColor: '#F8FAFC', border: '1px solid rgba(15, 23, 42, 0.07)', display: 'flex', flexDirection: 'column', gap: '0.32rem', fontSize: '0.73rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 700, color: '#0F172A' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem' }}>
+                <Thermometer size={13} color="#0D9488" /> Telemetría IoT de Sala
+              </span>
+              <span style={{ fontSize: '0.67rem', padding: '0.12rem 0.45rem', borderRadius: '999px', backgroundColor: selectedStatusMeta.bg, color: selectedStatusMeta.color }}>
+                {selectedStatusMeta.label}
+              </span>
+            </div>
+            <div style={{ color: '#475569' }}>
+              Clima: <strong>{selectedIot.temp}</strong> · Humedad: <strong>{selectedIot.humidity}</strong> · Aire: <strong>{selectedIot.air}</strong>
+            </div>
+            <div style={{ color: '#0F766E', fontWeight: 600 }}>Equipo: {selectedIot.equipment}</div>
           </div>
 
           {/* Métricas del área */}
@@ -703,6 +934,33 @@ export default function AdminClinicDigitalTwin3D({
             </div>
           </div>
 
+          {/* Especialistas y próximas citas reales de la sala */}
+          {Array.isArray(selectedWing.doctorsList) && selectedWing.doctorsList.length > 0 && (
+            <div style={{ fontSize: '0.74rem', color: '#475569', display: 'flex', flexDirection: 'column', gap: '0.28rem' }}>
+              <strong style={{ fontSize: '0.68rem', textTransform: 'uppercase', color: '#64748B' }}>
+                Especialistas asignados
+              </strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                {selectedWing.doctorsList.map((doc) => (
+                  <span
+                    key={doc.id}
+                    style={{
+                      fontSize: '0.71rem',
+                      fontWeight: 600,
+                      padding: '0.18rem 0.52rem',
+                      borderRadius: '999px',
+                      backgroundColor: '#F0FDFA',
+                      color: '#0F766E',
+                      border: '1px solid rgba(13, 148, 136, 0.2)',
+                    }}
+                  >
+                    {doc.full_name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', paddingTop: '0.2rem' }}>
             <button
               type="button"
@@ -712,15 +970,25 @@ export default function AdminClinicDigitalTwin3D({
             >
               <Users size={14} /> Gestionar Pacientes del Área
             </button>
-            <button
-              type="button"
-              onClick={() => onSelectTab?.(selectedWing.id === 'ai_hub' ? 'ai_governance' : 'appointments')}
-              className="btn-ghost-light"
-              style={{ width: '100%', justifyContent: 'center', padding: '0.56rem', fontSize: '0.78rem' }}
-            >
-              {selectedWing.id === 'ai_hub' ? <Cpu size={14} /> : <Calendar size={14} />}
-              {selectedWing.id === 'ai_hub' ? 'Ver Auditoría IA y API Keys' : 'Ver Agenda Global'}
-            </button>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
+              <button
+                type="button"
+                onClick={() => onSelectTab?.(selectedWing.id === 'ai_hub' ? 'ai_governance' : 'appointments')}
+                className="btn-ghost-light"
+                style={{ justifyContent: 'center', padding: '0.52rem', fontSize: '0.75rem' }}
+              >
+                {selectedWing.id === 'ai_hub' ? <Cpu size={13} /> : <Calendar size={13} />}
+                {selectedWing.id === 'ai_hub' ? 'Gobernanza IA' : 'Agenda'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectTab?.('finance_health')}
+                className="btn-ghost-light"
+                style={{ justifyContent: 'center', padding: '0.52rem', fontSize: '0.75rem', color: '#0F766E' }}
+              >
+                <DollarSign size={13} /> Finanzas
+              </button>
+            </div>
           </div>
         </aside>
       </div>
