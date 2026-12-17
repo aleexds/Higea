@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Higea — Presentación Interactiva Oficial</title>
+<style>
+  @font-face {
+    font-family: 'Plus Jakarta Sans';
+    font-style: normal;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url('./assets/fonts/jakarta-latin-ext.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  }
+  @font-face {
+    font-family: 'Plus Jakarta Sans';
+    font-style: normal;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url('./assets/fonts/jakarta-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+  @font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('./assets/fonts/inter-latin-ext.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  }
+  @font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('./assets/fonts/inter-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+
+  :root {
+    --teal-main: #0D9488;
+    --teal-bright: #14B8A6;
+    --teal-neon: #5EEAD4;
+    --teal-mint: #CCFBF1;
+    --navy-deep: #0F172A;
+    --navy-void: #060B17;
+    --slate-light: #F8FAFC;
+    --amber: #F59E0B;
+    --coral: #EF4444;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #02050B;
+    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  #viewport {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #02050B;
+  }
+
+  /* Virtual 1920x1080 Apple Keynote Canvas auto-scaled cleanly to any screen */
+  #deck {
+    position: relative;
+    width: 1920px; height: 1080px;
+    overflow: hidden;
+    transform-origin: center center;
+    background: var(--navy-void);
+    box-shadow: 0 30px 120px rgba(0,0,0,0.85);
+  }
+
+  #bg-canvas {
+    position: absolute; inset: 0; width: 1920px; height: 1080px;
+    z-index: 1; pointer-events: none;
+  }
+
+  /* Subtle top brand header (hidden on Cover & Official Outro) */
+  #chrome-top {
+    position: absolute; top: 42px; left: 64px; right: 64px;
+    display: flex; align-items: center; justify-content: space-between;
+    z-index: 30; pointer-events: none;
+    transition: opacity 0.45s ease;
+  }
+  .brand-mini { display: flex; align-items: center; gap: 14px; }
+  .brand-mini span { font-size: 21px; font-weight: 300; letter-spacing: 0.28em; }
+  .chapter-pill {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 9px 22px; border-radius: 999px;
+    font-size: 13px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
+    transition: all 0.4s ease;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  /* Slides container */
+  .slide {
+    position: absolute; inset: 0; width: 1920px; height: 1080px;
+    z-index: 10; padding: 120px 88px 92px;
+    display: flex; flex-direction: column; justify-content: center;
+    opacity: 0; pointer-events: none;
+    transform: translateY(24px) scale(0.985);
+    transition: opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1), transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .slide.active {
+    opacity: 1; pointer-events: auto;
+    transform: translateY(0) scale(1);
+    z-index: 15;
+  }
+  .slide.prev-exit {
+    opacity: 0;
+    transform: translateY(-20px) scale(1.015);
+  }
+
+  /* Staggered reveal inside active slide */
+  .slide .rev {
+    opacity: 0; transform: translateY(26px);
+    transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1), transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .slide.active .rev { opacity: 1; transform: translateY(0); }
+  .slide.active .d1 { transition-delay: 0.08s; }
+  .slide.active .d2 { transition-delay: 0.18s; }
+  .slide.active .d3 { transition-delay: 0.28s; }
+  .slide.active .d4 { transition-delay: 0.38s; }
+  .slide.active .d5 { transition-delay: 0.48s; }
+
+  /* Theme tokens */
+  .dark { color: #F8FAFC; }
+  .light { color: #0F172A; }
+
+  .eyebrow {
+    font-size: 14px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase;
+    margin-bottom: 16px; display: inline-flex; align-items: center; gap: 10px;
+  }
+  .dark .eyebrow { color: var(--teal-neon); }
+  .light .eyebrow { color: var(--teal-main); }
+
+  /* Brandbook Page 6 Typography: Light (300) Display Headlines! */
+  h1.display {
+    font-size: 86px; font-weight: 300; line-height: 1.06; letter-spacing: -0.025em;
+  }
+  h2.title {
+    font-size: 64px; font-weight: 300; line-height: 1.08; letter-spacing: -0.02em;
+  }
+  .accent { font-weight: 500; }
+  .dark .accent { color: var(--teal-neon); }
+  .light .accent { color: var(--teal-main); }
+
+  p.lead {
+    font-size: 24px; font-weight: 400; line-height: 1.55; margin-top: 20px; max-width: 900px;
+  }
+  .dark p.lead { color: #CBD5E1; }
+  .light p.lead { color: #475569; }
+
+  /* Glass cards */
+  .card {
+    border-radius: 24px; padding: 30px 32px;
+    transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+  }
+  .dark .card {
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(94, 234, 212, 0.24);
+    box-shadow: 0 22px 60px rgba(0,0,0,0.42);
+    backdrop-filter: blur(16px);
+  }
+  .light .card {
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(13, 148, 136, 0.18);
+    box-shadow: 0 18px 46px rgba(15, 23, 42, 0.07);
+    backdrop-filter: blur(14px);
+  }
+  .card h3 { font-size: 24px; font-weight: 600; margin-bottom: 10px; }
+  .card p { font-size: 17px; font-weight: 400; line-height: 1.55; }
+  .dark .card p { color: #CBD5E1; }
+  .light .card p { color: #475569; }
+
+  /* Live Demo Pulsing Badge */
+  .live-badge {
+    display: inline-flex; align-items: center; gap: 12px;
+    padding: 11px 26px; border-radius: 999px;
+    background: rgba(239, 68, 68, 0.16);
+    border: 1.5px solid rgba(239, 68, 68, 0.65);
+    color: #FCA5A5;
+    font-size: 15px; font-weight: 600; letter-spacing: 0.20em; text-transform: uppercase;
+    margin-bottom: 24px;
+    box-shadow: 0 0 30px rgba(239, 68, 68, 0.25);
+  }
+  .light .live-badge {
+    background: rgba(239, 68, 68, 0.10);
+    color: #DC2626;
+  }
+  .live-dot {
+    width: 11px; height: 11px; border-radius: 50%; background: #EF4444;
+    box-shadow: 0 0 12px #EF4444;
+    animation: pulseLive 1.4s ease-in-out infinite;
+  }
+  @keyframes pulseLive {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.38); opacity: 0.55; }
+  }
+
+  /* 3D Render Showcase Frame */
+  .render-frame {
+    position: relative; border-radius: 28px; overflow: hidden;
+    border: 1.5px solid rgba(94, 234, 212, 0.42);
+    box-shadow: 0 32px 85px rgba(0, 0, 0, 0.58), 0 0 55px rgba(20, 184, 166, 0.22);
+    background: #070E1B;
+  }
+  .render-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  /* Video Theater Frame */
+  .video-theater {
+    width: 1500px; height: 810px; margin: 0 auto;
+    border-radius: 26px; overflow: hidden; position: relative;
+    border: 1.5px solid rgba(94, 234, 212, 0.45);
+    box-shadow: 0 36px 96px rgba(0,0,0,0.72), 0 0 60px rgba(20,184,166,0.22);
+    background: #040812;
+  }
+  .video-theater video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+
+  /* Interactive Specialty Selector on Slide 6 */
+  .spec-btn {
+    width: 100%; text-align: left; cursor: pointer;
+    padding: 18px 22px; border-radius: 18px;
+    background: rgba(255,255,255,0.82); border: 1.5px solid rgba(15,23,42,0.10);
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: inherit; transition: all 0.25s ease;
+  }
+  .spec-btn:hover { border-color: rgba(13,148,136,0.5); transform: translateX(4px); }
+  .spec-btn.sel {
+    background: linear-gradient(120deg, #0F172A, #0D2D33);
+    border-color: #14B8A6; color: #FFFFFF;
+    box-shadow: 0 16px 36px rgba(15,23,42,0.22);
+    transform: translateX(10px);
+  }
+  .spec-btn .snum { font-size: 13px; font-weight: 600; letter-spacing: 0.12em; color: #0D9488; margin-right: 12px; }
+  .spec-btn.sel .snum { color: #5EEAD4; }
+  .spec-btn .sname { font-size: 21px; font-weight: 500; color: #0F172A; }
+  .spec-btn.sel .sname { color: #FFFFFF; }
+  .spec-btn .stag {
+    font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 999px;
+    background: rgba(13,148,136,0.12); color: #0D9488;
+  }
+  .spec-btn.sel .stag { background: rgba(94,234,212,0.18); color: #5EEAD4; }
+
+  /* Bottom Navigation & Progress Bar */
+  #bottom-bar {
+    position: absolute; bottom: 0; left: 0; right: 0; height: 54px;
+    padding: 0 54px;
+    display: flex; align-items: center; justify-content: space-between;
+    z-index: 40;
+  }
+  #prog-track {
+    position: absolute; bottom: 0; left: 0; right: 0; height: 4px;
+    background: rgba(148, 163, 184, 0.18);
+  }
+  #prog-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #0D9488, #14B8A6, #5EEAD4);
+    transition: width 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .nav-controls {
+    display: flex; align-items: center; gap: 10px; opacity: 0.55; transition: opacity 0.25s;
+  }
+  .nav-controls:hover { opacity: 1; }
+  .nav-btn {
+    border: 1px solid rgba(148,163,184,0.32); background: rgba(15,23,42,0.65); color: #E2E8F0;
+    padding: 6px 14px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .nav-btn:hover { border-color: #5EEAD4; color: #5EEAD4; }
+  #slide-counter { font-size: 14px; font-weight: 600; letter-spacing: 0.12em; opacity: 0.65; }
+
+  /* Presenter Notes & 20-Min Timer Drawer (toggle with N!) */
+  #presenter-hud {
+    position: absolute; right: 36px; bottom: 68px; width: 560px;
+    padding: 24px 26px; border-radius: 22px;
+    background: rgba(6, 11, 23, 0.94); border: 1.5px solid rgba(94, 234, 212, 0.55);
+    color: #F8FAFC; z-index: 90;
+    box-shadow: 0 28px 80px rgba(0,0,0,0.85);
+    display: none;
+  }
+  #presenter-hud.open { display: block; }
+  .hud-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid rgba(94,234,212,0.2); }
+  #timer-val { font-family: 'Inter', monospace; font-size: 24px; font-weight: 700; color: #5EEAD4; }
+  #hud-note-body { font-size: 16px; line-height: 1.55; color: #E2E8F0; }
+
+  /* Grid Overview Modal (toggle with G!) */
+  #grid-modal {
+    position: absolute; inset: 0; background: rgba(6, 11, 23, 0.95);
+    z-index: 100; padding: 64px 80px; display: none; flex-direction: column;
+  }
+  #grid-modal.open { display: flex; }
+  #grid-items {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; margin-top: 28px; flex: 1;
+  }
+  .grid-tile {
+    border-radius: 16px; padding: 20px; cursor: pointer;
+    background: rgba(15,23,42,0.9); border: 1.5px solid rgba(94,234,212,0.22);
+    display: flex; flex-direction: column; justify-content: space-between;
+    transition: all 0.2s;
+  }
+  .grid-tile:hover, .grid-tile.cur { border-color: #5EEAD4; background: rgba(13,148,136,0.22); transform: translateY(-3px); }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="deck">
+    <canvas id="bg-canvas" width="1920" height="1080"></canvas>
+
+    <!-- Persistent Minimal Brand Header -->
+    <header id="chrome-top">
+      <div class="brand-mini" id="top-brand-el">
+        <svg width="36" height="36" viewBox="0 0 64 64" fill="none">
+          <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="2.5"/>
+          <line x1="32" y1="12" x2="32" y2="52" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="32" cy="12" r="1.8" fill="currentColor"/>
+          <path d="M36.5 17.5C28.5 17.5 22.5 21.5 22.5 26C22.5 30.8 41.5 33.2 41.5 39C41.5 43.8 36 47 28 46.5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <span>HIGEA</span>
+      </div>
+      <div class="chapter-pill" id="top-pill-el">
+        <span class="dot" id="top-dot-el"></span>
+        <span id="top-pill-text">PRESENTACIÓN</span>
+      </div>
+    </header>
+
+    <!-- ==================== SLIDE 01: PORTADA OFICIAL ==================== -->
+    <section class="slide dark" data-theme="dark" data-chrome="0" data-tag="PORTADA" data-time="0:00" data-note="Portada en pantalla antes de empezar. Pulsa → para arrancar directo con el Tráiler de 32 segundos sin hablar antes, así captas la atención de todo el salón.">
+      <div style="text-align:center;display:flex;flex-direction:column;align-items:center;">
+        <div class="rev d1" style="margin-bottom:32px;filter:drop-shadow(0 0 32px rgba(94,234,212,0.5));">
+          <svg width="128" height="128" viewBox="0 0 64 64" fill="none">
+            <circle cx="32" cy="32" r="29" stroke="#5EEAD4" stroke-width="2.4"/>
+            <line x1="32" y1="12" x2="32" y2="52" stroke="#5EEAD4" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="32" cy="12" r="1.8" fill="#5EEAD4"/>
+            <path d="M36.5 17.5C28.5 17.5 22.5 21.5 22.5 26C22.5 30.8 41.5 33.2 41.5 39C41.5 43.8 36 47 28 46.5" stroke="#5EEAD4" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="rev d2 eyebrow" style="padding:10px 26px;border-radius:999px;border:1px solid rgba(94,234,212,0.45);background:rgba(15,23,42,0.75);">
+          ECOSISTEMA CLÍNICO INTELIGENTE · COSTA RICA
+        </div>
+        <div class="rev d2" style="font-size:138px;font-weight:300;letter-spacing:0.28em;padding-left:0.28em;color:#FFFFFF;line-height:1;margin-top:8px;">HIGEA</div>
+        <div class="rev d3" style="font-size:38px;font-weight:300;color:#CBD5E1;margin-top:26px;">
+          Inteligencia clínica, <span class="accent">cercanía humana.</span>
+        </div>
+        <div class="rev d4" style="margin-top:54px;display:flex;align-items:center;gap:18px;">
+          <button onclick="go(1)" style="cursor:pointer;padding:15px 38px;border-radius:999px;background:#14B8A6;color:#06131C;border:none;font-family:inherit;font-size:18px;font-weight:600;letter-spacing:0.04em;box-shadow:0 14px 36px rgba(20,184,166,0.42);">
+            Comenzar presentación →
+          </button>
+          <span style="font-size:15px;color:#94A3B8;padding:14px 24px;border-radius:999px;border:1px solid rgba(148,163,184,0.25);">
+            higea-bay.vercel.app
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 02: TRÁILER CORTO (32s) ==================== -->
+    <section class="slide dark" data-theme="dark" data-chrome="1" data-tag="TRÁILER OFICIAL · 32 s" data-time="0:00 – 0:40" data-note="Presiona ESPACIO o clic en Play para lanzar el tráiler v3 (32s). Deja que termine por completo antes de saludar al público.">
+      <div class="rev d1" style="text-align:center;margin-bottom:22px;">
+        <span class="eyebrow" style="margin:0;">LANZAMIENTO · VISIÓN HIGEA</span>
+      </div>
+      <div class="rev d2 video-theater">
+        <video id="vid-trailer" controls preload="metadata" poster="../brag-output/higea_trailer_v3_poster.jpg">
+          <source src="../brag-output/higea_trailer_v3_thelema_clean.mp4" type="video/mp4" />
+        </video>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 03: EL PROBLEMA ==================== -->
+    <section class="slide light" data-theme="light" data-chrome="1" data-tag="01 · EL PROBLEMA" data-time="0:40 – 2:00" data-note="Saluda y contextualiza: ir hoy a una clínica en Costa Rica sigue implicando expedientes fragmentados, doctores escribiendo en lugar de mirar al paciente, y pacientes que olvidan dosis o salen con dudas.">
+      <div class="rev d1 eyebrow">01 · CONTEXTO Y OPORTUNIDAD</div>
+      <h2 class="rev d2 title">La medicina avanzó, pero la <span class="accent">experiencia clínica</span> se quedó atrás.</h2>
+      <p class="rev d3 lead">Hoy dirección, médicos y pacientes operan en mundos desconectados, generando fricción administrativa y baja adherencia al tratamiento.</p>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:46px;">
+        <div class="card rev d2">
+          <div style="font-size:13px;font-weight:600;color:#EF4444;letter-spacing:0.16em;margin-bottom:12px;">01 · FRAGMENTACIÓN</div>
+          <h3>Expedientes dispersos</h3>
+          <p>Estudios en PDF, placas sueltas y recetas en papel que no conversan entre especialidades.</p>
+        </div>
+        <div class="card rev d3">
+          <div style="font-size:13px;font-weight:600;color:#F59E0B;letter-spacing:0.16em;margin-bottom:12px;">02 · SOBRECARGA</div>
+          <h3>Tiempo perdido</h3>
+          <p>Especialistas invirtiendo minutos valiosos redactando informes manuales en vez de atender al paciente.</p>
+        </div>
+        <div class="card rev d4">
+          <div style="font-size:13px;font-weight:600;color:#0D9488;letter-spacing:0.16em;margin-bottom:12px;">03 · BRECHA HUMANA</div>
+          <h3>Dudas sin respuesta</h3>
+          <p>Pacientes que salen del consultorio con tecnicismos que no comprenden y olvidan sus tomas.</p>
+        </div>
+        <div class="card rev d5">
+          <div style="font-size:13px;font-weight:600;color:#0F172A;letter-spacing:0.16em;margin-bottom:12px;">04 · GESTIÓN CIEGA</div>
+          <h3>Cero visibilidad 3D</h3>
+          <p>Gerencias sin analítica en vivo ni gobernanza auditada sobre el uso de inteligencia artificial.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 04: ECOSISTEMA HIGEA ==================== -->
+    <section class="slide dark" data-theme="dark" data-chrome="1" data-tag="02 · ECOSISTEMA UNIFICADO" data-time="2:00 – 3:00" data-note="Presenta la solución: Higea unifica 3 entornos reales en tiempo real (Dirección, 5 Especialidades Médicas y App Android para Pacientes) bajo un mismo expediente seguro.">
+      <div style="display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:center;">
+        <div>
+          <div class="rev d1 eyebrow">02 · LA SOLUCIÓN</div>
+          <h2 class="rev d2 title">Tres entornos.<br/><span class="accent">Un solo pulso clínico.</span></h2>
+          <p class="rev d3 lead" style="font-size:21px;">Todo lo que ocurre en gerencia, consultorio y hogar se sincroniza al instante bajo cumplimiento de la Ley N.º 8968.</p>
+          <div style="display:flex;flex-direction:column;gap:16px;margin-top:34px;">
+            <div class="card rev d3" style="padding:20px 24px;">
+              <div style="font-size:13px;font-weight:600;color:#5EEAD4;letter-spacing:0.16em;">01 · CONSOLA DIRECTIVA</div>
+              <div style="font-size:22px;font-weight:500;margin-top:4px;">Gemelo Digital 3D, Finanzas BCCR y Gobernanza IA</div>
+            </div>
+            <div class="card rev d4" style="padding:20px 24px;">
+              <div style="font-size:13px;font-weight:600;color:#5EEAD4;letter-spacing:0.16em;">02 · CONSOLA MÉDICA</div>
+              <div style="font-size:22px;font-weight:500;margin-top:4px;">5 Especialidades con IA, Modelos 3D y Firma Obligatoria</div>
+            </div>
+            <div class="card rev d5" style="padding:20px 24px;">
+              <div style="font-size:13px;font-weight:600;color:#5EEAD4;letter-spacing:0.16em;">03 · APP MÓVIL ANDROID</div>
+              <div style="font-size:22px;font-weight:500;margin-top:4px;">Teles Voz 24/7, Alarmas Nativas, MediaPipe e ICE + 911</div>
+            </div>
+          </div>
+        </div>
+        <div class="rev d3 render-frame" style="height:640px;">
+          <img src="./assets/img/3d_clinic_twin.jpg" alt="Gemelo Digital 3D Higea" />
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 05: VIDEO PRESENTACIÓN COMPLETA (3:47) ==================== -->
+    <section class="slide dark" data-theme="dark" data-chrome="1" data-tag="RECORRIDO COMPLETO · 3:47" data-time="3:00 – 6:50" data-note="Reproduce el video largo v2 (3:47) para mostrar la plataforma completa operando con voz de estudio. Después del video pasaremos al detalle interactivo y a las 4 demos EN VIVO.">
+      <div class="rev d1" style="text-align:center;margin-bottom:22px;">
+        <span class="eyebrow" style="margin:0;">DEMOSTRACIÓN INTEGRAL · WEB + APP ANDROID</span>
+      </div>
+      <div class="rev d2 video-theater">
+        <video id="vid-full" controls preload="metadata" poster="../brag-output/higea_presentacion_v2_poster.jpg">
+          <source src="../brag-output/higea_presentacion_v2_1080p.mp4" type="video/mp4" />
+        </video>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 06: 5 ESPECIALIDADES INTERACTIVO ==================== -->
+    <section class="slide light" data-theme="light" data-chrome="1" data-tag="03 · CONSOLA MÉDICA 3D" data-time="6:50 – 8:00" data-note="Recorrido rápido por las 5 especialidades (puedes hacer clic o pulsar teclas 1 a 5 para cambiar el modelo 3D en pantalla). Enfatiza: la IA asiste, el médico siempre tiene la firma final.">
+      <div style="display:grid;grid-template-columns:520px 1fr;gap:48px;align-items:center;">
+        <div>
+          <div class="rev d1 eyebrow">03 · CINCO ESPECIALIDADES REALES</div>
+          <h2 class="rev d2 title" style="font-size:52px;">Asistencia IA con <span class="accent">criterio médico.</span></h2>
+          <div style="display:flex;flex-direction:column;gap:12px;margin-top:28px;" id="spec-list">
+            <button class="spec-btn sel" onclick="selectSpec(0)"><div><span class="snum">01</span><span class="sname">Radiología e Imágenes</span></div><span class="stag">3× ÁGIL</span></button>
+            <button class="spec-btn" onclick="selectSpec(1)"><div><span class="snum">02</span><span class="sname">Odontología 3D</span></div><span class="stag">32 PIEZAS</span></button>
+            <button class="spec-btn" onclick="selectSpec(2)"><div><span class="snum">03</span><span class="sname">Fisioterapia</span></div><span class="stag">MEDIAPIPE</span></button>
+            <button class="spec-btn" onclick="selectSpec(3)"><div><span class="snum">04</span><span class="sname">Nutrición Clínica</span></div><span class="stag">PLATO 360°</span></button>
+            <button class="spec-btn" onclick="selectSpec(4)"><div><span class="snum">05</span><span class="sname">Medicina General</span></div><span class="stag">SOAP + IA</span></button>
+          </div>
+        </div>
+        <div class="rev d3 render-frame" style="height:710px;position:relative;">
+          <img id="spec-hero-img" src="./assets/img/3d_radiology.jpg" alt="Especialidad 3D" />
+          <div style="position:absolute;left:28px;right:28px;bottom:26px;padding:24px 30px;border-radius:20px;background:rgba(15,23,42,0.90);border:1px solid rgba(94,234,212,0.42);backdrop-filter:blur(14px);color:#F8FAFC;">
+            <div id="spec-kicker" style="font-size:13px;font-weight:600;letter-spacing:0.18em;color:#5EEAD4;text-transform:uppercase;margin-bottom:6px;">IMÁGENES MÉDICAS · RAYOS X Y DOPPLER</div>
+            <div id="spec-title" style="font-size:30px;font-weight:500;">Lectura asistida en segundos y Anatomía 3D</div>
+            <div id="spec-desc" style="font-size:17px;color:#CBD5E1;margin-top:6px;">Cálculo automático de lesiones (ej. acuñamiento L2 -8%), borrador priorizado y firma médica obligatoria.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 07: LIVE DEMO 01 — MEDIAPIPE ==================== -->
+    <section class="slide dark" data-theme="dark" data-chrome="1" data-tag="DEMO EN VIVO 01 · FISIOTERAPIA" data-time="8:00 – 9:30" data-note="DEMO EN VIVO #1: Muestra en tu celular la Cámara IA MediaPipe haciendo seguimiento de postura y conteo de repeticiones. Esta lámina queda proyectada detrás explicando qué están viendo.">
+      <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:56px;align-items:center;">
+        <div>
+          <div class="rev d1 live-badge"><span class="live-dot"></span> DEMOSTRACIÓN EN VIVO · 01</div>
+          <h2 class="rev d2 title">Cámara IA de <span class="accent">Movimiento</span><br/>con MediaPipe</h2>
+          <p class="rev d3 lead" style="font-size:22px;">Rehabilitación guiada desde cualquier teléfono Android, sin sensores externos ni hardware costoso.</p>
+          <div style="display:flex;flex-direction:column;gap:16px;margin-top:34px;">
+            <div class="card rev d3" style="padding:20px 26px;">
+              <h3 style="font-size:21px;color:#5EEAD4;">Rastreo biomecánico en tiempo real</h3>
+              <p>Detecta articulaciones y mide ángulos exactos (ej. abducción de hombro) directamente en el dispositivo.</p>
+            </div>
+            <div class="card rev d4" style="padding:20px 26px;">
+              <h3 style="font-size:21px;color:#5EEAD4;">Conteo automático + Guía 3D simultánea</h3>
+              <p>Valida cada repetición correcta (1/12) y alerta precauciones según el dolor EVA registrado por el fisioterapeuta.</p>
+            </div>
+          </div>
+        </div>
+        <div class="rev d3 render-frame" style="height:680px;">
+          <img src="./assets/img/3d_physio.jpg" alt="Fisioterapia 3D MediaPipe" />
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 08: LIVE DEMO 02 — ESCÁNER DE COMIDAS ==================== -->
+    <section class="slide light" data-theme="light" data-chrome="1" data-tag="DEMO EN VIVO 02 · NUTRICIÓN IA" data-time="9:30 – 10:50" data-note="DEMO EN VIVO #2: Muestra el Escáner de Comidas IA (con foto/imagen o dictado por voz) y el Plato Clínico 3D 360° sincronizado con la meta de hidratación.">
+      <div style="display:grid;grid-template-columns:0.9fr 1.1fr;gap:56px;align-items:center;">
+        <div class="rev d2 render-frame" style="height:680px;">
+          <img src="./assets/img/3d_nutrition.jpg" alt="Nutrición e Hidratación 3D" />
+        </div>
+        <div>
+          <div class="rev d1 live-badge"><span class="live-dot"></span> DEMOSTRACIÓN EN VIVO · 02</div>
+          <h2 class="rev d2 title">Escáner de Comidas <span class="accent">IA</span><br/>por Foto e Imagen</h2>
+          <p class="rev d3 lead" style="font-size:22px;">Convierte una fotografía o un dictado rápido en análisis nutricional preciso conectado al plan clínico.</p>
+          <div style="display:flex;flex-direction:column;gap:16px;margin-top:34px;">
+            <div class="card rev d3" style="padding:20px 26px;">
+              <h3 style="font-size:21px;color:#0D9488;">Calorías, Macros y Carga Glucémica</h3>
+              <p>Estima proteína, carbohidratos, fibra y grasas al instante, comparándolos con la prescripción del nutricionista.</p>
+            </div>
+            <div class="card rev d4" style="padding:20px 26px;">
+              <h3 style="font-size:21px;color:#0D9488;">Plato 3D 360° + Hidratación Personalizada</h3>
+              <p>Guía visual de porciones en el celular, validación de alergias y recordatorios de meta diaria de agua (2.5 L).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 09: LIVE DEMO 03 — CONSULTA SOAP POR VOZ ==================== -->
+    <section class="slide dark" data-theme="dark" data-chrome="1" data-tag="DEMO EN VIVO 03 · MEDICINA GENERAL" data-time="10:50 – 12:10" data-note="DEMO EN VIVO #3: Abre Medicina General en la web y dicta una consulta corta con el micrófono para que vean cómo en 1 clic arma SOAP + CIE-10 + Receta validada contra alergias.">
+      <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:56px;align-items:center;">
+        <div>
+          <div class="rev d1 live-badge"><span class="live-dot"></span> DEMOSTRACIÓN EN VIVO · 03</div>
+          <h2 class="rev d2 title">Consulta <span class="accent">SOAP por Voz</span><br/>en un solo clic</h2>
+          <p class="rev d3 lead" style="font-size:22px;">El médico habla con naturalidad frente al paciente; Higea estructura todo el acto clínico en segundos.</p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:34px;">
+            <div class="card rev d3" style="padding:20px 22px;">
+              <div style="font-size:13px;font-weight:600;color:#5EEAD4;letter-spacing:0.14em;">PASO 1 · DICTADO</div>
+              <h3 style="font-size:20px;margin-top:6px;">Nota SOAP + CIE-10</h3>
+              <p style="font-size:15.5px;">Separa Subjetivo, Objetivo, Análisis diagnóstico y Plan terapéutico automáticamente.</p>
+            </div>
+            <div class="card rev d4" style="padding:20px 22px;">
+              <div style="font-size:13px;font-weight:600;color:#F59E0B;letter-spacing:0.14em;">PASO 2 · SEGURIDAD</div>
+              <h3 style="font-size:20px;margin-top:6px;">Validador de Recetas IA</h3>
+              <p style="font-size:15.5px;">Cruza medicamentos contra alergias registradas (ej. Lidocaína) y protocolos clínicos citados.</p>
+            </div>
+          </div>
+        </div>
+        <div class="rev d3 render-frame" style="height:680px;">
+          <img src="./assets/img/3d_general.jpg" alt="Escudo Molecular Medicina General" />
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 10: LIVE DEMO 04 — TELES + ALARMAS ==================== -->
+    <section class="slide dark" data-theme="dark" data-chrome="1" data-tag="DEMO EN VIVO 04 · TELES & ANDROID" data-time="12:10 – 13:40" data-note="DEMO EN VIVO #4: Habla en vivo con Teles en tu celular (hazle una pregunta sobre tu medicamento o un síntoma) y muestra el botón que programa la Alarma Nativa en el Reloj de Android.">
+      <div style="display:grid;grid-template-columns:0.85fr 1.15fr;gap:56px;align-items:center;">
+        <div class="rev d2" style="display:flex;flex-direction:column;align-items:center;justify-content:center;">
+          <canvas id="teles-live-orb" width="520" height="520" style="width:520px;height:520px;display:block;"></canvas>
+          <div style="margin-top:-10px;padding:8px 22px;border-radius:999px;background:rgba(20,184,166,0.18);border:1px solid rgba(94,234,212,0.5);font-size:14px;font-weight:600;letter-spacing:0.16em;color:#5EEAD4;">
+            TELES · VOZ NEURONAL 24/7
+          </div>
+        </div>
+        <div>
+          <div class="rev d1 live-badge"><span class="live-dot"></span> DEMOSTRACIÓN EN VIVO · 04</div>
+          <h2 class="rev d2 title">Habla con <span class="accent">Teles</span> y<br/>Alarmas Nativas Android</h2>
+          <p class="rev d3 lead" style="font-size:22px;">Acompañamiento médico empático las 24 horas integrado directamente con el sistema operativo del teléfono.</p>
+          <div style="display:flex;flex-direction:column;gap:16px;margin-top:32px;">
+            <div class="card rev d3" style="padding:20px 26px;">
+              <h3 style="font-size:21px;color:#5EEAD4;">Contexto real del expediente + Guardrails</h3>
+              <p>Teles responde únicamente sobre medicina, conoce tus recetas activas y alergias, y explica sin tecnicismos.</p>
+            </div>
+            <div class="card rev d4" style="padding:20px 26px;">
+              <h3 style="font-size:21px;color:#5EEAD4;">Alarmas nativas en el Reloj de Android</h3>
+              <p>Integración nativa vía Capacitor (AlarmClock): crea alarmas exactas por medicamento que se desactivan al terminar la receta.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 11: ARQUITECTURA TECNOLÓGICA ==================== -->
+    <section class="slide light" data-theme="light" data-chrome="1" data-tag="04 · ARQUITECTURA TÉCNICA" data-time="13:40 – 15:00" data-note="Explica el mérito de ingeniería: arquitectura modular completa en producción (React + Three.js 3D, Android nativo con Capacitor, Backend REST + MySQL, DeepSeek, Cartesia Sonic + Edge TTS y API de Hacienda CR).">
+      <div class="rev d1 eyebrow">04 · INGENIERÍA EN PRODUCCIÓN</div>
+      <h2 class="rev d2 title">Arquitectura <span class="accent">moderna, modular</span> y escalable.</h2>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:22px;margin-top:44px;">
+        <div class="card rev d2">
+          <div style="font-size:13px;font-weight:600;color:#0D9488;letter-spacing:0.16em;margin-bottom:12px;">CAPA 1 · WEB CLÍNICA</div>
+          <h3>React + Three.js 3D</h3>
+          <p>Consolas Directiva y Médica desplegadas en Vercel con visualizadores anatómicos 3D interactivos y Modo Claro/Oscuro.</p>
+        </div>
+        <div class="card rev d3">
+          <div style="font-size:13px;font-weight:600;color:#0D9488;letter-spacing:0.16em;margin-bottom:12px;">CAPA 2 · MÓVIL NATIVO</div>
+          <h3>Android + Capacitor</h3>
+          <p>Acceso nativo a Cámara MediaPipe, Reloj de Android (AlarmClock), notificaciones y Tarjeta ICE offline/QR.</p>
+        </div>
+        <div class="card rev d4">
+          <div style="font-size:13px;font-weight:600;color:#0D9488;letter-spacing:0.16em;margin-bottom:12px;">CAPA 3 · BACKEND & DATOS</div>
+          <h3>API REST + MySQL</h3>
+          <p>Control de roles (Admin, 5 Especialidades, Paciente), expedientes clínicos, auditoría IA y seguridad 2FA TOTP.</p>
+        </div>
+        <div class="card rev d5">
+          <div style="font-size:13px;font-weight:600;color:#0D9488;letter-spacing:0.16em;margin-bottom:12px;">CAPA 4 · IA & GOBIERNO</div>
+          <h3>DeepSeek · Cartesia · BCCR</h3>
+          <p>Agentes clínicos especializados, voz neuronal Cartesia Sonic con respaldo Edge TTS y API oficial de Hacienda CR.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 12: ÉTICA, SEGURIDAD Y LEY 8968 ==================== -->
+    <section class="slide dark" data-theme="dark" data-chrome="1" data-tag="05 · ÉTICA Y LEY N.º 8968" data-time="15:00 – 16:30" data-note="Punto clave ante profesores/jurado: en salud la IA sin control es riesgosa. Higea nació con Human-in-the-loop, cumplimiento de la Ley N.º 8968 de Costa Rica, Tarjeta ICE revocable y 2FA estándar.">
+      <div class="rev d1 eyebrow">05 · CONFIANZA Y CUMPLIMIENTO LEGAL</div>
+      <h2 class="rev d2 title">Seguridad clínica diseñada para <span class="accent">Costa Rica.</span></h2>
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:24px;margin-top:42px;">
+        <div class="card rev d2">
+          <div style="font-size:13px;font-weight:600;color:#5EEAD4;letter-spacing:0.16em;margin-bottom:8px;">HUMAN-IN-THE-LOOP</div>
+          <h3>Firma Médica Obligatoria</h3>
+          <p>Ningún informe de radiología, odontología o medicina general se libera al paciente sin revisión y firma del especialista responsable.</p>
+        </div>
+        <div class="card rev d3">
+          <div style="font-size:13px;font-weight:600;color:#5EEAD4;letter-spacing:0.16em;margin-bottom:8px;">PRIVACIDAD DE DATOS</div>
+          <h3>Ley N.º 8968 de Costa Rica</h3>
+          <p>Consentimiento informado explícito desde el registro, bitácora completa de accesos y control de privacidad en manos del paciente.</p>
+        </div>
+        <div class="card rev d4">
+          <div style="font-size:13px;font-weight:600;color:#EF4444;letter-spacing:0.16em;margin-bottom:8px;">RESPUESTA VITAL</div>
+          <h3>Tarjeta ICE con QR + Botón 911</h3>
+          <p>Vista paramédico autorizada y revocable al instante con tipo de sangre, alergias críticas, medicación activa y contacto familiar.</p>
+        </div>
+        <div class="card rev d5">
+          <div style="font-size:13px;font-weight:600;color:#F59E0B;letter-spacing:0.16em;margin-bottom:8px;">AUTENTICACIÓN FUERTE</div>
+          <h3>2FA TOTP (RFC 6238)</h3>
+          <p>Compatible con Google Authenticator sin depender de APIs externas de pago, protegiendo cuentas médicas, directivas y de pacientes.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 13: GOBERNANZA IA & MODELO DE NEGOCIO ==================== -->
+    <section class="slide light" data-theme="light" data-chrome="1" data-tag="06 · GOBERNANZA Y NEGOCIO" data-time="16:30 – 18:00" data-note="Resalta el enfoque empresarial: no solo es bonita, es rentable y auditable. Muestra FinOps de tokens en colones, SLA 100% y el modelo SaaS B2B2C para clínicas privadas.">
+      <div class="rev d1 eyebrow">06 · SOSTENIBILIDAD Y FINOPS CLÍNICO</div>
+      <h2 class="rev d2 title">Control total de <span class="accent">costos IA</span> y rentabilidad.</h2>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:46px;">
+        <div class="card rev d2">
+          <div style="font-size:48px;font-weight:300;color:#0D9488;margin-bottom:10px;">100% <span style="font-size:20px;font-weight:600;">SLA</span></div>
+          <h3>Monitor de Salud en Vivo</h3>
+          <p>Supervisión en tiempo real de Base de Datos MySQL, Motor IA DeepSeek, Voz Teles, Servidor REST y API de Hacienda CR.</p>
+        </div>
+        <div class="card rev d3">
+          <div style="font-size:48px;font-weight:300;color:#0D9488;margin-bottom:10px;">₡ CRC <span style="font-size:20px;font-weight:600;">/ $ USD</span></div>
+          <h3>Auditoría FinOps y BCCR</h3>
+          <p>Medición exacta de tokens, latencia media y costo real en colones por cada agente IA, sincronizado diariamente con el tipo de cambio oficial.</p>
+        </div>
+        <div class="card rev d4">
+          <div style="font-size:48px;font-weight:300;color:#0D9488;margin-bottom:10px;">B2B2C <span style="font-size:20px;font-weight:600;">SaaS</span></div>
+          <h3>Simulador Gerencial</h3>
+          <p>Modelo de suscripción por clínica y especialidad: la clínica gana eficiencia y fidelización; el paciente recibe la app sin costo adicional.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 14: IMPACTO Y FUTURO ==================== -->
+    <section class="slide dark" data-theme="dark" data-chrome="1" data-tag="07 · IMPACTO Y FUTURO" data-time="18:00 – 18:45" data-note="Resume el valor tripartito (Clínica, Médico, Paciente) y menciona brevemente hacia dónde evoluciona Higea (pilotos en clínicas locales, interoperabilidad HL7/FHIR y nuevas especialidades).">
+      <div class="rev d1 eyebrow">07 · VALOR TRIPARTITO Y EVOLUCIÓN</div>
+      <h2 class="rev d2 title">Tecnología que escala con <span class="accent">propósito humano.</span></h2>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:44px;">
+        <div class="card rev d2">
+          <div style="font-size:13px;font-weight:600;color:#5EEAD4;letter-spacing:0.16em;margin-bottom:10px;">PARA LA CLÍNICA</div>
+          <h3>Operación inteligente</h3>
+          <p>Control en tiempo real con Gemelo 3D, trazabilidad legal Ley N.º 8968 y decisiones respaldadas por analítica financiera.</p>
+        </div>
+        <div class="card rev d3">
+          <div style="font-size:13px;font-weight:600;color:#5EEAD4;letter-spacing:0.16em;margin-bottom:10px;">PARA EL MÉDICO</div>
+          <h3>Menos burocracia, más medicina</h3>
+          <p>Lecturas 3× más ágiles, notas SOAP por voz y herramientas 3D que elevan la claridad en cada consulta.</p>
+        </div>
+        <div class="card rev d4">
+          <div style="font-size:13px;font-weight:600;color:#5EEAD4;letter-spacing:0.16em;margin-bottom:10px;">PARA EL PACIENTE</div>
+          <h3>Tranquilidad 24/7</h3>
+          <p>Resultados comprensibles, Teles por voz, alarmas nativas en Android, rehabilitación guiada y seguridad en emergencias.</p>
+        </div>
+      </div>
+      <div class="rev d5" style="margin-top:34px;padding:22px 30px;border-radius:18px;background:rgba(13,148,136,0.16);border:1px solid rgba(94,234,212,0.38);display:flex;align-items:center;justify-content:space-between;">
+        <div style="font-size:18px;font-weight:500;color:#CCFBF1;">Próximos pasos · Hoja de ruta</div>
+        <div style="font-size:17px;color:#E2E8F0;">Clínicas piloto en Costa Rica &nbsp;·&nbsp; Interoperabilidad estándar HL7 / FHIR &nbsp;·&nbsp; Integración directa con wearables</div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 15: CIERRE OFICIAL BRANDBOOK ==================== -->
+    <section class="slide light" data-theme="outro" data-chrome="0" data-tag="CIERRE OFICIAL" data-time="18:45 – 20:00" data-note="Cierra con tu eslogan: «Inteligencia clínica, cercanía humana». Deja esta pantalla oficial proyectada durante el espacio de preguntas (pulsa G si necesitas saltar a cualquier lámina).">
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;">
+        <div class="rev d1" style="display:flex;align-items:center;gap:54px;padding:56px 76px;">
+          <svg width="146" height="146" viewBox="0 0 64 64" fill="none" style="flex-shrink:0;">
+            <circle cx="32" cy="32" r="29" stroke="#0D9488" stroke-width="2.5"/>
+            <line x1="32" y1="12" x2="32" y2="52" stroke="#0D9488" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="32" cy="12" r="1.8" fill="#0D9488"/>
+            <path d="M36.5 17.5C28.5 17.5 22.5 21.5 22.5 26C22.5 30.8 41.5 33.2 41.5 39C41.5 43.8 36 47 28 46.5" stroke="#0D9488" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+          <div style="font-weight:300;font-size:92px;letter-spacing:0.28em;color:#0D9488;line-height:1;padding-left:0.28em;">HIGEA</div>
+          <div style="width:2px;height:104px;background:linear-gradient(180deg,transparent,#0D9488 20%,#0D9488 80%,transparent);"></div>
+          <div style="font-weight:400;font-size:40px;color:#0F172A;white-space:nowrap;">Inteligencia clínica, cercanía humana.</div>
+        </div>
+        <div class="rev d3" style="margin-top:46px;display:flex;align-items:center;gap:22px;">
+          <div style="padding:14px 36px;border-radius:999px;background:#0F172A;color:#5EEAD4;font-family:'Inter',sans-serif;font-size:21px;font-weight:600;letter-spacing:0.08em;box-shadow:0 18px 44px rgba(15,23,42,0.20);">
+            higea-bay.vercel.app
+          </div>
+          <div style="padding:14px 30px;border-radius:999px;border:1.5px solid rgba(13,148,136,0.35);color:#0D9488;font-size:20px;font-weight:500;">
+            Gracias · ¿Preguntas?
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Controls & Progress -->
+    <div id="bottom-bar">
+      <div id="slide-counter">01 / 15</div>
+      <div class="nav-controls">
+        <button class="nav-btn" onclick="prev()" title="Anterior (←)">←</button>
+        <button class="nav-btn" onclick="next()" title="Siguiente (→)">→</button>
+        <button class="nav-btn" onclick="toggleGrid()" title="Índice (G)">Índice (G)</button>
+        <button class="nav-btn" onclick="toggleNotes()" title="Notas y Cronómetro (N)">Notas (N)</button>
+        <button class="nav-btn" onclick="toggleFS()" title="Pantalla Completa (F)">Pantalla Completa (F)</button>
+      </div>
+      <div id="prog-track"><div id="prog-fill"></div></div>
+    </div>
+
+    <!-- Presenter Notes + 20:00 Timer Drawer (Hidden by default, toggle with N) -->
+    <div id="presenter-hud">
+      <div class="hud-head">
+        <div>
+          <div style="font-size:12px;font-weight:600;letter-spacing:0.18em;color:#5EEAD4;">GUÍA DEL PRESENTADOR · META 20:00</div>
+          <div id="hud-target-time" style="font-size:14px;color:#94A3B8;margin-top:2px;">Bloque sugerido: 0:00</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span id="timer-val">00:00</span>
+          <button class="nav-btn" onclick="resetTimer()">↺</button>
+        </div>
+      </div>
+      <div id="hud-note-body"></div>
+    </div>
+
+    <!-- Slide Grid Overview Modal (Toggle with G) -->
+    <div id="grid-modal">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div style="font-size:32px;font-weight:300;color:#F8FAFC;">Índice de Diapositivas <span style="color:#5EEAD4;font-weight:500;">(15 láminas · 20 min)</span></div>
+        <button class="nav-btn" onclick="toggleGrid()">Cerrar (Esc)</button>
+      </div>
+      <div id="grid-items"></div>
+    </div>
+
+    <!-- Blackout overlay for Presenter top button ('.' or 'b') -->
+    <div id="blackout" style="position:absolute;inset:0;background:#000;z-index:120;opacity:0;pointer-events:none;transition:opacity 0.3s ease;"></div>
+
+    <!-- Optional key debugger toast (press K to toggle) -->
+    <div id="key-debug" style="position:absolute;left:24px;bottom:64px;padding:8px 16px;border-radius:10px;background:rgba(6,11,23,0.92);border:1px solid #5EEAD4;color:#5EEAD4;font-family:monospace;font-size:14px;z-index:130;display:none;">Esperando tecla del puntero...</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const deck = document.getElementById('deck');
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const chromeTop = document.getElementById('chrome-top');
+  const topBrand = document.getElementById('top-brand-el');
+  const topPill = document.getElementById('top-pill-el');
+  const topDot = document.getElementById('top-dot-el');
+  const topPillText = document.getElementById('top-pill-text');
+  const counterEl = document.getElementById('slide-counter');
+  const progFill = document.getElementById('prog-fill');
+  const hud = document.getElementById('presenter-hud');
+  const hudNote = document.getElementById('hud-note-body');
+  const hudTarget = document.getElementById('hud-target-time');
+  const gridModal = document.getElementById('grid-modal');
+  const gridItems = document.getElementById('grid-items');
+
+  let cur = 0;
+  let currentTheme = 'dark';
+  let themeBlend = 0; // 0 = dark, 1 = light, 2 = outro
+
+  // Responsive 16:9 viewport scaling
+  function fitDeck() {
+    const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    deck.style.transform = `scale(${s})`;
+  }
+  window.addEventListener('resize', fitDeck);
+  fitDeck();
+
+  // Build Slide Grid Overview
+  const TITLES = [
+    'Portada Oficial', 'Tráiler Oficial (32 s)', 'El Problema Clínico', 'Ecosistema Higea',
+    'Recorrido Completo (3:47)', '5 Especialidades 3D', 'DEMO 01 · Cámara MediaPipe',
+    'DEMO 02 · Escáner Comidas IA', 'DEMO 03 · Consulta SOAP Voz', 'DEMO 04 · Teles & Alarmas',
+    'Arquitectura Tecnológica', 'Ética, Seguridad y Ley 8968', 'Gobernanza IA y Negocio',
+    'Impacto y Hoja de Ruta', 'Cierre Oficial · Preguntas'
+  ];
+  slides.forEach((sl, i) => {
+    const tile = document.createElement('div');
+    tile.className = 'grid-tile';
+    tile.innerHTML = `
+      <div style="font-size:12px;font-weight:600;color:#5EEAD4;letter-spacing:0.14em;">${String(i+1).padStart(2,'0')} · ${sl.dataset.time}</div>
+      <div style="font-size:19px;font-weight:500;color:#FFFFFF;margin-top:8px;">${TITLES[i]}</div>
+      <div style="font-size:13px;color:#94A3B8;margin-top:8px;">${sl.dataset.tag}</div>
+    `;
+    tile.onclick = () => { go(i); toggleGrid(false); };
+    gridItems.appendChild(tile);
+  });
+
+  function pauseAllVideos() {
+    document.querySelectorAll('video').forEach(v => { try { v.pause(); } catch {} });
+  }
+
+  window.go = function(idx) {
+    if (idx < 0 || idx >= slides.length) return;
+    if (idx !== cur) pauseAllVideos();
+    slides.forEach((s, i) => {
+      s.classList.remove('active', 'prev-exit');
+      if (i === idx) s.classList.add('active');
+    });
+    cur = idx;
+    const active = slides[cur];
+    currentTheme = active.dataset.theme || 'dark';
+
+    // Top Chrome adaptation
+    const showChrome = active.dataset.chrome === '1';
+    chromeTop.style.opacity = showChrome ? '1' : '0';
+    topPillText.textContent = active.dataset.tag || '';
+
+    const isLight = currentTheme === 'light' || currentTheme === 'outro';
+    topBrand.style.color = isLight ? '#0D9488' : '#E2E8F0';
+    topPill.style.background = isLight ? 'rgba(204,251,241,0.72)' : 'rgba(15,23,42,0.82)';
+    topPill.style.border = `1px solid ${isLight ? 'rgba(13,148,136,0.28)' : 'rgba(94,234,212,0.34)'}`;
+    topPill.style.color = isLight ? '#0D9488' : '#5EEAD4';
+    topDot.style.background = isLight ? '#0D9488' : '#5EEAD4';
+    counterEl.style.color = isLight ? '#475569' : '#CBD5E1';
+
+    counterEl.textContent = `${String(cur+1).padStart(2,'0')} / ${String(slides.length).padStart(2,'0')}`;
+    progFill.style.width = `${((cur + 1) / slides.length) * 100}%`;
+
+    hudTarget.textContent = `Bloque sugerido: ${active.dataset.time}`;
+    hudNote.textContent = active.dataset.note || '';
+
+    Array.from(gridItems.children).forEach((el, i) => el.classList.toggle('cur', i === cur));
+  };
+
+  window.next = () => go(cur + 1);
+  window.prev = () => go(cur - 1);
+  window.toggleNotes = () => hud.classList.toggle('open');
+  window.toggleGrid = (force) => {
+    if (typeof force === 'boolean') gridModal.classList.toggle('open', force);
+    else gridModal.classList.toggle('open');
+  };
+  window.toggleFS = () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    else document.exitFullscreen().catch(() => {});
+  };
+
+  // Interactive Slide 6 Specialties Switcher
+  const SPEC_DATA = [
+    { img: './assets/img/3d_radiology.jpg', k: 'IMÁGENES MÉDICAS · RAYOS X Y DOPPLER', t: 'Lectura asistida en segundos y Anatomía 3D', d: 'Cálculo automático de lesiones (ej. acuñamiento L2 -8%), borrador priorizado y firma médica obligatoria.' },
+    { img: './assets/img/3d_dental.jpg', k: 'ODONTOLOGÍA DIGITAL · 32 PIEZAS', t: 'Odontograma 3D y Simulador Antes / Después', d: 'Análisis IA de fotos intraorales, inspección pieza por pieza, proyección 62/100 → 100/100 y presupuesto en colones.' },
+    { img: './assets/img/3d_physio.jpg', k: 'FISIOTERAPIA · BIOMECÁNICA Y POSTURA', t: 'Mapa Corporal EVA 3D + MediaPipe Vision', d: 'Goniómetro 3D, rutinas generadas con IA y seguimiento articular en vivo desde el teléfono del paciente.' },
+    { img: './assets/img/3d_nutrition.jpg', k: 'NUTRICIÓN CLÍNICA Y METABOLISMO', t: 'Escáner Corporal 3D y Plato Clínico 360°', d: 'Bioimpedancia evolutiva, distribución visual de porciones, escáner de comidas IA y meta diaria de hidratación.' },
+    { img: './assets/img/3d_general.jpg', k: 'MEDICINA GENERAL · SEGURIDAD CLÍNICA', t: 'Consulta SOAP por Voz y Alertas Preventivas', d: 'Gemelo anatómico 3D, dictado que genera SOAP + CIE-10 y validación automática de alergias e interacciones.' }
+  ];
+  window.selectSpec = function(i) {
+    const s = SPEC_DATA[i];
+    document.getElementById('spec-hero-img').src = s.img;
+    document.getElementById('spec-kicker').textContent = s.k;
+    document.getElementById('spec-title').textContent = s.t;
+    document.getElementById('spec-desc').textContent = s.d;
+    document.querySelectorAll('.spec-btn').forEach((b, idx) => b.classList.toggle('sel', idx === i));
+  };
+
+  // 20-Minute Presenter Timer
+  let startTs = Date.now();
+  window.resetTimer = () => { startTs = Date.now(); };
+  setInterval(() => {
+    const sec = Math.floor((Date.now() - startTs) / 1000);
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    const el = document.getElementById('timer-val');
+    el.textContent = `${mm}:${ss}`;
+    el.style.color = sec > 1200 ? '#EF4444' : (sec > 1020 ? '#F59E0B' : '#5EEAD4');
+  }, 500);
+
+  // Universal Keyboard & Wireless Presenter Clicker Support (capture phase so <video> never steals arrows!)
+  const blackoutEl = document.getElementById('blackout');
+  const keyDebugEl = document.getElementById('key-debug');
+  let blackoutOn = false;
+  let debugKeys = false;
+  let lastWheelTs = 0;
+
+  window.addEventListener('keydown', e => {
+    const k = e.key || '';
+    const code = e.code || '';
+    const kc = e.keyCode || 0;
+
+    if (debugKeys) {
+      keyDebugEl.textContent = `key="${k}" | code="${code}" | keyCode=${kc}`;
+    }
+
+    // Toggle key diagnostic helper (press K)
+    if (k.toLowerCase() === 'k') {
+      debugKeys = !debugKeys;
+      keyDebugEl.style.display = debugKeys ? 'block' : 'none';
+      return;
+    }
+
+    // Blackout button on presenter (top button sends '.' or 'b'/'B')
+    if (k === '.' || k.toLowerCase() === 'b' || code === 'Period') {
+      e.preventDefault();
+      blackoutOn = !blackoutOn;
+      blackoutEl.style.opacity = blackoutOn ? '1' : '0';
+      return;
+    }
+
+    // If blackout is active, any nav key turns it off first
+    if (blackoutOn && (k === 'Escape' || k === 'ArrowRight' || k === 'ArrowLeft' || k === 'PageDown' || k === 'PageUp' || k === 'ArrowDown' || k === 'ArrowUp')) {
+      blackoutOn = false;
+      blackoutEl.style.opacity = '0';
+    }
+
+    // Next slide (all standard presenter clicker codes!)
+    if (
+      k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === 'Enter' || k === 'MediaTrackNext' ||
+      code === 'ArrowRight' || code === 'ArrowDown' || code === 'PageDown' || code === 'Numpad3' ||
+      kc === 39 || kc === 40 || kc === 34
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      next();
+      return;
+    }
+
+    // Previous slide (all standard presenter clicker codes!)
+    if (
+      k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace' || k === 'MediaTrackPrevious' ||
+      code === 'ArrowLeft' || code === 'ArrowUp' || code === 'PageUp' || code === 'Numpad9' ||
+      kc === 37 || kc === 38 || kc === 33
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      prev();
+      return;
+    }
+
+    // F5 on presenter bottom button -> Fullscreen instead of page reload
+    if (k === 'F5' || kc === 116) {
+      e.preventDefault();
+      toggleFS();
+      return;
+    }
+
+    if (k === ' ') {
+      const vid = slides[cur].querySelector('video');
+      if (vid) { e.preventDefault(); e.stopPropagation(); vid.paused ? vid.play() : vid.pause(); vid.blur(); }
+      else { e.preventDefault(); next(); }
+    }
+    else if (k.toLowerCase() === 'f') toggleFS();
+    else if (k.toLowerCase() === 'n') toggleNotes();
+    else if (k.toLowerCase() === 'g') toggleGrid();
+    else if (k === 'Escape') { toggleGrid(false); hud.classList.remove('open'); blackoutOn = false; blackoutEl.style.opacity = '0'; }
+    else if (cur === 5 && ['1','2','3','4','5'].includes(k)) selectSpec(Number(k) - 1);
+  }, { capture: true });
+
+  // Also support clickers that emulate scroll wheel up/down (debounced)
+  window.addEventListener('wheel', e => {
+    const now = Date.now();
+    if (now - lastWheelTs < 380) return;
+    if (Math.abs(e.deltaY) < 15) return;
+    lastWheelTs = now;
+    if (e.deltaY > 0) next();
+    else prev();
+  }, { passive: true });
+
+  // ==================== 60FPS LIVE BRANDBOOK ORBITAL CANVAS ====================
+  const bgCtx = document.getElementById('bg-canvas').getContext('2d');
+  const orbCtx = document.getElementById('teles-live-orb').getContext('2d');
+  const pts = [];
+  for (let i = 0; i < 38; i++) pts.push({ x: Math.random()*1920, y: Math.random()*1080, r: 1.5 + Math.random()*2.5, ph: Math.random()*Math.PI*2, sp: 0.4 + Math.random()*0.6 });
+
+  function renderLoop(now) {
+    const t = now * 0.001;
+    const isLight = currentTheme === 'light';
+    const isOutro = currentTheme === 'outro';
+
+    bgCtx.clearRect(0, 0, 1920, 1080);
+
+    // Base Brandbook Gradient
+    if (isOutro) {
+      const g = bgCtx.createRadialGradient(960, 520, 40, 960, 520, 1050);
+      g.addColorStop(0, '#E6FCF8');
+      g.addColorStop(0.56, '#F8FAFC');
+      g.addColorStop(1, '#FFFFFF');
+      bgCtx.fillStyle = g;
+      bgCtx.fillRect(0, 0, 1920, 1080);
+    } else if (isLight) {
+      const g = bgCtx.createLinearGradient(0, 0, 1920, 1080);
+      g.addColorStop(0, '#FFFFFF');
+      g.addColorStop(0.55, '#F8FAFC');
+      g.addColorStop(1, '#ECFEFB');
+      bgCtx.fillStyle = g;
+      bgCtx.fillRect(0, 0, 1920, 1080);
+    } else {
+      const g = bgCtx.createLinearGradient(0, 0, 1920, 1080);
+      g.addColorStop(0, '#050A14');
+      g.addColorStop(0.5, '#0F172A');
+      g.addColorStop(1, '#071B22');
+      bgCtx.fillStyle = g;
+      bgCtx.fillRect(0, 0, 1920, 1080);
+    }
+
+    // Breathing Brand Aurora
+    if (!isOutro) {
+      const blobs = [
+        { x: 420 + Math.cos(t*0.35)*130, y: 260 + Math.sin(t*0.28)*80, r: 620, col: isLight ? 'rgba(20,184,166,0.10)' : 'rgba(13,148,136,0.22)' },
+        { x: 1520 + Math.sin(t*0.30)*150, y: 820 + Math.cos(t*0.32)*90, r: 680, col: isLight ? 'rgba(13,148,136,0.08)' : 'rgba(20,184,166,0.20)' }
+      ];
+      for (const b of blobs) {
+        const rg = bgCtx.createRadialGradient(b.x, b.y, 10, b.x, b.y, b.r);
+        rg.addColorStop(0, b.col); rg.addColorStop(1, 'rgba(0,0,0,0)');
+        bgCtx.fillStyle = rg; bgCtx.fillRect(0, 0, 1920, 1080);
+      }
+
+      // Page-1 Brandbook Sine Waves
+      for (let w = 0; w < 3; w++) {
+        bgCtx.beginPath();
+        for (let x = -20; x <= 1940; x += 24) {
+          const y = 540 + (w - 1) * 145
+            + Math.sin(x * 0.0032 + t * (w % 2 === 0 ? 0.45 : -0.38) + w * 1.3) * (82 + w * 20)
+            + Math.cos(x * 0.006 - t * 0.35 + w) * 30;
+          if (x === -20) bgCtx.moveTo(x, y); else bgCtx.lineTo(x, y);
+        }
+        bgCtx.strokeStyle = isLight
+          ? (w === 1 ? 'rgba(13,148,136,0.14)' : 'rgba(20,184,166,0.08)')
+          : (w === 1 ? 'rgba(94,234,212,0.18)' : 'rgba(20,184,166,0.10)');
+        bgCtx.lineWidth = w === 1 ? 1.8 : 1.2;
+        bgCtx.stroke();
+      }
+    }
+
+    // Orbital Ellipses + Gliding Nodes
+    const rings = isOutro
+      ? [{ rx: 790, ry: 370, rot: 0 }, { rx: 640, ry: 290, rot: 0 }, { rx: 495, ry: 215, rot: 0 }]
+      : [{ rx: 820, ry: 330, rot: -0.14 }, { rx: 640, ry: 255, rot: 0.12 }];
+    rings.forEach((rg, idx) => {
+      bgCtx.save();
+      bgCtx.translate(960, 540);
+      bgCtx.rotate(rg.rot);
+      bgCtx.beginPath();
+      bgCtx.ellipse(0, 0, rg.rx, rg.ry, 0, 0, Math.PI * 2);
+      bgCtx.strokeStyle = (isLight || isOutro) ? 'rgba(13,148,136,0.15)' : 'rgba(94,234,212,0.13)';
+      bgCtx.lineWidth = 1.4;
+      bgCtx.stroke();
+      const a = t * (0.28 + idx * 0.08) * (idx % 2 === 0 ? 1 : -1) + idx * 2.1;
+      bgCtx.beginPath();
+      bgCtx.arc(Math.cos(a)*rg.rx, Math.sin(a)*rg.ry, 4.5, 0, Math.PI * 2);
+      bgCtx.fillStyle = (isLight || isOutro) ? '#14B8A6' : '#5EEAD4';
+      bgCtx.fill();
+      bgCtx.restore();
+    });
+
+    // Floating Particles (non-outro)
+    if (!isOutro) {
+      for (const p of pts) {
+        const px = p.x + Math.cos(t * p.sp + p.ph) * 22;
+        const py = p.y + Math.sin(t * p.sp + p.ph) * 16;
+        bgCtx.beginPath();
+        bgCtx.arc(px, py, p.r, 0, Math.PI * 2);
+        bgCtx.fillStyle = isLight ? 'rgba(13,148,136,0.16)' : 'rgba(94,234,212,0.24)';
+        bgCtx.fill();
+      }
+    }
+
+    // Live Animated Teles Orb on Slide 10 (index 9)
+    if (cur === 9) {
+      const cx = 260, cy = 260;
+      orbCtx.clearRect(0, 0, 520, 520);
+      const ga = orbCtx.createRadialGradient(cx, cy, 24, cx, cy, 235);
+      ga.addColorStop(0, 'rgba(94,234,212,0.38)');
+      ga.addColorStop(0.55, 'rgba(13,148,136,0.18)');
+      ga.addColorStop(1, 'rgba(6,11,23,0)');
+      orbCtx.fillStyle = ga;
+      orbCtx.beginPath(); orbCtx.arc(cx, cy, 235, 0, Math.PI*2); orbCtx.fill();
+
+      for (let i = 0; i < 5; i++) {
+        orbCtx.save();
+        orbCtx.translate(cx, cy);
+        orbCtx.rotate(t * (0.65 + i * 0.22) * (i % 2 === 0 ? 1 : -1) + i * 0.6);
+        orbCtx.beginPath();
+        orbCtx.ellipse(0, 0, 128 + i*16 + Math.sin(t*3 + i)*8, 78 + i*11 + Math.cos(t*2.6 + i)*8, 0, 0, Math.PI*2);
+        orbCtx.strokeStyle = i % 2 === 0 ? 'rgba(94,234,212,0.78)' : 'rgba(20,184,166,0.58)';
+        orbCtx.lineWidth = i === 0 ? 2.4 : 1.6;
+        orbCtx.stroke();
+        orbCtx.restore();
+      }
+      const cr = 76 + Math.sin(t * 4.5) * 5;
+      const gc = orbCtx.createRadialGradient(cx - 18, cy - 18, 6, cx, cy, cr);
+      gc.addColorStop(0, '#FFFFFF'); gc.addColorStop(0.38, '#CCFBF1'); gc.addColorStop(0.75, '#14B8A6'); gc.addColorStop(1, '#0D9488');
+      orbCtx.beginPath(); orbCtx.arc(cx, cy, cr, 0, Math.PI*2); orbCtx.fillStyle = gc; orbCtx.fill();
+
+      for (let b = 0; b < 13; b++) {
+        const env = Math.max(0.25, 1 - Math.abs(b - 6) / 7);
+        const bh = (14 + Math.abs(Math.sin(t * 7 + b * 0.8)) * 42) * env;
+        orbCtx.fillStyle = 'rgba(15,23,42,0.85)';
+        orbCtx.fillRect(cx - 60 + b * 10 - 2.5, cy - bh / 2, 5, bh);
+      }
+    }
+
+    requestAnimationFrame(renderLoop);
+  }
+
+  go(0);
+  requestAnimationFrame(renderLoop);
+})();
+</script>
+</body>
+</html>
